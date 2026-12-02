@@ -24,7 +24,6 @@
 
 static uint8_t g_reset_active;
 static uint32_t g_reset_start;
-static uint8_t g_power_on;
 static uint16_t g_therm_raw;
 static uint32_t g_therm_last;
 
@@ -52,7 +51,6 @@ static void lte_power_write(int on)
         gpio_bit_set(LTE_POWER_PORT, LTE_POWER_PIN);
     }
 #endif
-    g_power_on = (uint8_t)(on ? 1 : 0);
 }
 
 static uint16_t therm_read(void)
@@ -131,7 +129,23 @@ void board_io_lte_power(int on)
 
 int board_io_lte_power_get(void)
 {
-    return g_power_on;
+    int raw = board_io_lte_power_raw();
+
+#if LTE_POWER_ACTIVE_HIGH
+    return raw;
+#else
+    return (raw == 0) ? 1 : 0;
+#endif
+}
+
+int board_io_lte_power_raw(void)
+{
+    return (GPIO_OCTL(LTE_POWER_PORT) & LTE_POWER_PIN) ? 1 : 0;
+}
+
+int board_io_lte_reset_raw(void)
+{
+    return (GPIO_OCTL(LTE_RESET_PORT) & LTE_RESET_PIN) ? 1 : 0;
 }
 
 uint16_t board_io_therm_raw(void)

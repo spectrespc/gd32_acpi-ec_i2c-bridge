@@ -3,6 +3,14 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.7.1] — 2026-12-02
+
+### Добавлено / Added
+
+- Регистры `0x0E/0x0F` — фактические уровни линий сброса PB2 и питания
+  PC13 (для проверки без мультиметра).
+  / Registers `0x0E/0x0F` expose actual PB2 reset / PC13 power pin levels.
+
 ## [0.7.0] — 2026-12-02
 
 ### Добавлено / Added

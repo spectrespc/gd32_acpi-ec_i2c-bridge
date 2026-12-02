@@ -59,6 +59,10 @@ static uint8_t read_reg(uint8_t reg)
         return g_current_mode;
     case VIRT_REG_DFU:
         return 0u;
+    case VIRT_REG_LTE_RST_LINE:
+        return (uint8_t)(board_io_lte_reset_raw() ? 1u : 0u);
+    case VIRT_REG_LTE_PWR_LINE:
+        return (uint8_t)(board_io_lte_power_raw() ? 1u : 0u);
     default:
         break;
     }
@@ -107,6 +111,8 @@ static void write_reg(uint8_t reg, uint8_t value)
         break;
     case VIRT_REG_THERM_LO:
     case VIRT_REG_THERM_HI:
+    case VIRT_REG_LTE_RST_LINE:
+    case VIRT_REG_LTE_PWR_LINE:
         break; /* read-only */
     case VIRT_REG_MODE: {
         uint8_t mode = (uint8_t)(value & 0x7Fu);

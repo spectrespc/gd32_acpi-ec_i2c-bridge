@@ -14,7 +14,9 @@ void board_io_poll(void);
 
 void board_io_lte_reset(void);
 void board_io_lte_power(int on);
-int board_io_lte_power_get(void);
+int board_io_lte_power_get(void);      /* логическое состояние (0/1) */
+int board_io_lte_power_raw(void);      /* фактический уровень PC13 */
+int board_io_lte_reset_raw(void);      /* фактический уровень PB2 (1=idle) */
 
 uint16_t board_io_therm_raw(void);
 
