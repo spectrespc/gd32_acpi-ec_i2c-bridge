@@ -3,6 +3,22 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.5.1] — 2026-12-02
+
+### Исправлено / Fixed
+
+- DFU: сброс после манифеста отложен до 1.5 с — `dfu-util` успевает
+  дочитать `dfuIDLE` и завершается `Done!` без `LIBUSB_ERROR_NO_DEVICE`.
+  / DFU reset delayed to 1.5 s so dfu-util finishes cleanly.
+- `make flash-bl`/`flash-app-swd` прошивают `.bin` с явным адресом:
+  OpenOCD 0.12 иначе мог записать ELF как raw.
+  / SWD flash targets use explicit `.bin` images/addresses.
+- CLI работает без pyserial (RawTty на termios/select).
+  / CLI works without pyserial via termios/select fallback.
+- Добавлено udev-правило `configs/99-gd32-dfu.rules` и результаты
+  проверки на реальной плате.
+  / Added udev rule and on-hardware verification notes.
+
 ## [0.5.0] — 2026-12-02
 
 ### Добавлено / Added

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import os
 import math
 import struct
 import sys
@@ -345,19 +346,61 @@ class Device:
                           bytes([cmd & 0xFF, len(data)]) + data, pec)
 
 
-def open_serial(port: str | None, baud: int = 115200):
-    try:
-        import serial  # noqa: WPS433 (опциональная зависимость)
-    except ImportError as exc:  # pragma: no cover - зависит от окружения
-        raise SystemExit("pyserial не установлен: pip install pyserial") from exc
+class RawTty:
+    """Минимальный Linux-транспорт без pyserial (termios/select)."""
 
+    def __init__(self, port: str, timeout: float = 0.2):
+        import select
+        import termios
+
+        self._select = select
+        self._termios = termios
+        self.timeout = timeout
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+
+        attrs = termios.tcgetattr(self.fd)
+        attrs[0] = 0
+        attrs[1] = 0
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0
+        attrs[4] = termios.B115200
+        attrs[5] = termios.B115200
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+
+    def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            n = os.write(self.fd, view)
+            view = view[n:]
+
+    def read(self, n: int) -> bytes:
+        ready, _, _ = self._select.select([self.fd], [], [], self.timeout)
+        if not ready:
+            return b""
+        try:
+            return os.read(self.fd, n)
+        except BlockingIOError:
+            return b""
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+def open_serial(port: str | None, baud: int = 115200):
     if port is None:
         candidates = sorted(glob.glob("/dev/ttyACM*"))
         if not candidates:
             raise SystemExit("не найден /dev/ttyACM*, укажите --port")
         port = candidates[0]
 
-    return serial.Serial(port, baud, timeout=0.2)
+    try:
+        import serial  # noqa: WPS433 (опциональная зависимость)
+        return serial.Serial(port, baud, timeout=0.2)
+    except ImportError:
+        # pyserial не обязателен: на Linux используем termios/select.
+        return RawTty(port)
 
 
 def _hex(data: bytes) -> str:

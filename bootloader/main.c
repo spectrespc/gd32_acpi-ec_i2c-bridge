@@ -24,7 +24,7 @@
 #include "drv_usb_core.h"
 
 #define DFU_WINDOW_MS   3000u
-#define DFU_RESET_MS    300u
+#define DFU_RESET_MS    1500u /* dfu-util ждёт 1000 мс перед повторным GETSTATUS */
 
 usb_core_driver usb_dfu_dev;
 

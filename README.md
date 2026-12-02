@@ -107,26 +107,42 @@ build/bridge/bridge.{elf,bin,hex}
 
 Сборка идёт с `-Wall -Wextra -Werror`; для загрузчика проверяется бюджет
 16 КиБ (предупреждение при превышении). Текущие размеры: BL ≈ 9.9 КиБ,
-app ≈ 14.3 КиБ flash / ≈ 3.3 КиБ RAM.
+app ≈ 19.8 КиБ flash / ≈ 3.8 КиБ RAM.
 
 ## Первая прошивка (SWD)
 
 1. Подключить ST-Link/DAPLink: SWDIO, SWCLK, GND, 3.3 В (и NRST по желанию).
 2. Собрать: `make`.
-3. Прошить загрузчик:
+3. Прошить загрузчик (используется `.bin` с явным адресом: OpenOCD 0.12
+   может записать ELF как raw-файл из-за file offset 0x10000):
 
 ```sh
-openocd -f configs/openocd-stlink.cfg \
-    -c "program build/bootloader/bootloader.elf verify reset exit"
+make flash-bl                                      # ST-Link
+make OPENOCD_CFG=configs/openocd-cmsisdap.cfg flash-bl   # DAPLink
 ```
 
-Для DAPLink: `-f configs/openocd-cmsisdap.cfg`.
-
 4. Проверить: `dfu-util -l` должен показать `28e9:0004` (GD32E103 DFU BL).
+   Если доступ запрещён, установить udev-правило:
+
+```sh
+sudo cp configs/99-gd32-dfu.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
 5. Прошить приложение:
 
 ```sh
 dfu-util -a 0 -D build/bridge/bridge.bin
+```
+
+   `dfu-util` может предупредить про отсутствие DFU-суффикса — это нормально
+   для `.bin`. После манифеста загрузчик ждёт 1.5 с (чтобы `dfu-util`
+   успел дочитать статус), затем перезагружается и через 3 с стартует app.
+
+   Альтернатива без DFU — прошить приложение напрямую по SWD:
+
+```sh
+make OPENOCD_CFG=configs/openocd-cmsisdap.cfg flash-app-swd
 ```
 
 6. Переподключить USB: устройство должно появиться как CDC ACM
@@ -135,7 +151,8 @@ dfu-util -a 0 -D build/bridge/bridge.bin
 
 ## Работа с мостом
 
-Установить pyserial:
+pyserial не обязателен: на Linux CLI использует встроенный termios/select
+(`RawTty`). Для не-Linux/удобства можно поставить pyserial:
 
 ```sh
 pip install pyserial
@@ -410,6 +427,23 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - Аппаратное восстановление: ROM ISP GD32E103 по USART0 (BOOT0 = 1) —
   минимальная прошивка загрузчика/приложения.
 - `hold_in_dfu` автоматически снимается после успешной DFU-прошивки.
+
+## Проверено на железе (2026-12-02)
+
+- DAPLink `d6e7:3507` (CMSIS-DAP v2), цель GD32E103 определяется как
+  Cortex-M4, device id `0x17120410`; OpenOCD пишет «flash size 128 KiB»
+  (у C8T6 64 КиБ, но образы укладываются и страница настроек не затрагивается).
+- DFU: `28e9:0004`, `dfu-util 0.11` прошивает 20320 байт, выводит `Done!`
+  (exit 0); после сброса устройство появляется как `04d8:0fc8`.
+- `gd_i2c.py info`: firmware 0.5.1, bootloader 0.1.0, custom, 100 кГц.
+- Дамп регистров `0x00..0x0F`: `57 01 04 ff 00 00 01 00 00 00 ...` (ID,
+  версия, 4 LED, яркость, PWM, сырой ADC).
+- `led`, `backlight`, `lte on/off/status/reset`, `temp` выполняются без ошибок.
+- NTC (10k к GND, 10k к 3.3 В) стабильно даёт ADC ≈ 1403–1459
+  (≈ 39–40 °C по B=3950 на момент проверки); при другой схеме использовать
+  `--ntc-top` и калибровку.
+- PA9 (быстро/медленно) и фактический уровень PB2/PC13 проверяются
+  визуально/мультиметром; логическое состояние LTE читается через регистр.
 
 ## Проверка на железе (чеклист)
 

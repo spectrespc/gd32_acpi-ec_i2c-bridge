@@ -137,7 +137,7 @@ APP_HEX := $(BUILD)/bridge/bridge.hex
 
 BL_LIMIT := 15872
 
-.PHONY: all bootloader bridge size clean flash-bl flash-app test lint
+.PHONY: all bootloader bridge size clean flash-bl flash-app flash-app-swd test lint
 
 all: bootloader bridge
 
@@ -192,9 +192,17 @@ size: $(BL_ELF) $(APP_ELF)
 	@echo "--- bridge ---"
 	@$(SIZE) $(APP_ELF)
 
+OPENOCD_CFG ?= configs/openocd-stlink.cfg
+
+# Прошивка .bin с явным адресом: OpenOCD 0.12 иначе может записать ELF
+# как raw-файл (у наших ELF первый LOAD имеет file offset 0x10000).
 flash-bl: bootloader
-	openocd -f configs/openocd-stlink.cfg \
-		-c "program $(BL_ELF) verify reset exit"
+	openocd -f $(OPENOCD_CFG) \
+		-c "program $(BL_BIN) 0x08000000 verify reset exit"
+
+flash-app-swd: bridge
+	openocd -f $(OPENOCD_CFG) \
+		-c "program $(APP_BIN) 0x08004000 verify reset exit"
 
 # Плоский DFU: адрес образа задаёт сам загрузчик (APP_BASE_ADDR).
 flash-app: bridge
