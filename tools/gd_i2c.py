@@ -57,6 +57,15 @@ SMBUS_BLOCK_PROCESS_CALL = 10
 
 SMBUS_BLOCK_MAX = 32
 
+# Виртуальный контроллер WS2812B + PWM-подсветки (адреса 0x30..0x60).
+VIRT_ADDR_MIN = 0x30
+VIRT_ADDR_MAX = 0x60
+VIRT_REG_BRIGHTNESS = 0x03
+VIRT_REG_COMMIT = 0x04
+VIRT_REG_BACKLIGHT = 0x05
+VIRT_REG_LED_BASE = 0x10
+VIRT_LED_MAX = 4
+
 BOOT_MAGIC = 0x44465531
 MODES = {"custom": 0, "tiny": 1, "cp2112": 2}
 MODE_NAMES = {0: "custom", 1: "tiny", 2: "cp2112"}
@@ -269,6 +278,35 @@ class Device:
             bytes([cmd & 0xFF, value & 0xFF, (value >> 8) & 0xFF]), pec)
         return data[0] | (data[1] << 8)
 
+    # --- виртуальные устройства ---
+
+    def virt_write(self, addr: int, reg: int, data: bytes) -> None:
+        if not VIRT_ADDR_MIN <= addr <= VIRT_ADDR_MAX:
+            raise ValueError("адрес вне виртуального диапазона 0x30..0x60")
+        self.write(addr, bytes([reg & 0xFF]) + data)
+
+    def virt_read(self, addr: int, reg: int, count: int) -> bytes:
+        if not VIRT_ADDR_MIN <= addr <= VIRT_ADDR_MAX:
+            raise ValueError("адрес вне виртуального диапазона 0x30..0x60")
+        return self.write_read(addr, bytes([reg & 0xFF]), count)
+
+    def led_set(self, addr: int, colors, brightness: int | None = None) -> None:
+        """colors: список (r,g,b), до 4; конвертируется в GRB для WS2812B."""
+        grb = bytearray(VIRT_LED_MAX * 3)
+        for i, (r, g, b) in enumerate(list(colors)[:VIRT_LED_MAX]):
+            grb[i * 3 + 0] = g & 0xFF
+            grb[i * 3 + 1] = r & 0xFF
+            grb[i * 3 + 2] = b & 0xFF
+        if brightness is not None:
+            self.virt_write(addr, VIRT_REG_BRIGHTNESS, bytes([brightness & 0xFF]))
+        self.virt_write(addr, VIRT_REG_LED_BASE, bytes(grb))
+
+    def backlight_set(self, addr: int, percent: int) -> None:
+        if not 0 <= percent <= 100:
+            raise ValueError("процент должен быть 0..100")
+        duty = (percent * 255 + 50) // 100
+        self.virt_write(addr, VIRT_REG_BACKLIGHT, bytes([duty]))
+
     def smbus_block_process_call(self, addr: int, cmd: int, data: bytes,
                                  pec: bool = False) -> bytes:
         if len(data) > SMBUS_BLOCK_MAX:
@@ -438,6 +476,27 @@ def cmd_smbus(dev: Device, args) -> int:
     return 0
 
 
+def cmd_led(dev: Device, args) -> int:
+    colors = []
+    for token in args.colors:
+        text = token.lstrip("#")
+        if len(text) != 6:
+            raise ValueError(f"цвет должен быть RRGGBB: {token}")
+        colors.append((int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)))
+    if not 1 <= len(colors) <= VIRT_LED_MAX:
+        raise ValueError(f"ожидается 1..{VIRT_LED_MAX} цветов")
+    dev.led_set(args.addr, colors, args.brightness)
+    extra = "" if args.brightness is None else f", brightness={args.brightness}"
+    print(f"LED {len(colors)} шт. обновлены на 0x{args.addr:02x}{extra}")
+    return 0
+
+
+def cmd_backlight(dev: Device, args) -> int:
+    dev.backlight_set(args.addr, args.percent)
+    print(f"подсветка {args.percent}% на 0x{args.addr:02x}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="GD32E103 USB<->I2C bridge CLI")
     parser.add_argument("--port", help="последовательный порт (/dev/ttyACM*)")
@@ -486,6 +545,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("hold", help="флаг hold_in_dfu в настройках")
     p.add_argument("state", choices=("on", "off"))
     p.set_defaults(func=cmd_hold)
+
+    p = sub.add_parser("led", help="WS2812B: записать цвета (RRGGBB)")
+    p.add_argument("addr", type=lambda x: int(x, 0),
+                   help="адрес виртуального устройства (0x30..0x60)")
+    p.add_argument("colors", nargs="+", help="RRGGBB, до 4 штук")
+    p.add_argument("--brightness", type=int, default=None,
+                   help="общая яркость 0..255")
+    p.set_defaults(func=cmd_led)
+
+    p = sub.add_parser("backlight", help="PWM-подсветка, 0..100%%")
+    p.add_argument("addr", type=lambda x: int(x, 0))
+    p.add_argument("percent", type=int)
+    p.set_defaults(func=cmd_backlight)
 
     p = sub.add_parser(
         "smbus",

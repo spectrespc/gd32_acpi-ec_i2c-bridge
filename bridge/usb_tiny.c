@@ -19,6 +19,7 @@
 
 #include "i2c_engine.h"
 #include "usb_cdc.h"
+#include "virtual_i2c.h"
 #include "usbd_enum.h"
 #include "version.h"
 
@@ -205,8 +206,14 @@ static uint8_t tiny_ctlx_in(usb_dev *udev)
 static uint8_t tiny_ctlx_out(usb_dev *udev)
 {
     (void)udev;
-    i2c_result_t r = i2c_segment_write(g_pending_addr, g_buf, g_pending_len,
-                                       g_pending_stop ? 1 : 0);
+    i2c_result_t r;
+
+    if (virt_i2c_claimed(g_pending_addr)) {
+        r = virt_i2c_write(g_pending_addr, g_buf, g_pending_len);
+    } else {
+        r = i2c_segment_write(g_pending_addr, g_buf, g_pending_len,
+                              g_pending_stop ? 1 : 0);
+    }
     (void)r;
     g_status = (r == I2C_RES_OK) ? STATUS_ADDRESS_ACK : STATUS_ADDRESS_NAK;
     return USBD_OK;
@@ -237,14 +244,22 @@ static uint8_t tiny_do_op(usb_core_driver *udev, usb_req *req)
     }
 
     if (read) {
-        r = i2c_segment_read(addr, g_buf, len, stop);
+        if (virt_i2c_claimed(addr)) {
+            r = virt_i2c_read(addr, g_buf, len);
+        } else {
+            r = i2c_segment_read(addr, g_buf, len, stop);
+        }
         g_status = (r == I2C_RES_OK) ? STATUS_ADDRESS_ACK : STATUS_ADDRESS_NAK;
 
         transc = &udev->dev.transc_in[0];
         transc->xfer_buf = g_buf;
         transc->remain_len = len;
     } else if (len == 0u) {
-        r = i2c_segment_write(addr, g_buf, 0u, stop);
+        if (virt_i2c_claimed(addr)) {
+            r = virt_i2c_write(addr, 0, 0u);
+        } else {
+            r = i2c_segment_write(addr, g_buf, 0u, stop);
+        }
         g_status = (r == I2C_RES_OK) ? STATUS_ADDRESS_ACK : STATUS_ADDRESS_NAK;
     } else {
         /* Данные придут в ctlx_out. */

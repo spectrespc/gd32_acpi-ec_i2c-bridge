@@ -77,7 +77,8 @@ PERIPH_COMMON := \
 	$(PERIPH)/Source/gd32e10x_gpio.c \
 	$(PERIPH)/Source/gd32e10x_fmc.c \
 	$(PERIPH)/Source/gd32e10x_misc.c \
-	$(PERIPH)/Source/gd32e10x_pmu.c
+	$(PERIPH)/Source/gd32e10x_pmu.c \
+	$(PERIPH)/Source/gd32e10x_timer.c
 
 USB_CORE := \
 	$(USB)/driver/Source/drv_usb_core.c \
@@ -114,6 +115,9 @@ APP_SRC := \
 	bridge/usb_cp2112.c \
 	bridge/i2c_engine.c \
 	bridge/smbus.c \
+	bridge/led_strip.c \
+	bridge/backlight.c \
+	bridge/virtual_i2c.c \
 	bridge/protocol.c
 
 BL_OBJS  := $(patsubst %.c,$(BUILD)/bl/%.o,$(patsubst %.S,$(BUILD)/bl/%.o,$(BL_SRC)))

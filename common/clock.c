@@ -12,6 +12,7 @@ void clock_init(void)
     rcu_periph_clock_enable(RCU_AF);
     rcu_periph_clock_enable(RCU_USBFS);
     rcu_periph_clock_enable(RCU_I2C1);
+    rcu_periph_clock_enable(RCU_TIMER2);
 
     /* USB FS: PA11 = DM, PA12 = DP, alternate function push-pull. */
     gpio_init(GPIOA, GPIO_MODE_AF_PP, GPIO_OSPEED_50MHZ,

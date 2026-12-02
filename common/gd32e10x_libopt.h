@@ -8,5 +8,6 @@
 #include "gd32e10x_misc.h"
 #include "gd32e10x_i2c.h"
 #include "gd32e10x_pmu.h"
+#include "gd32e10x_timer.h"
 
 #endif /* GD32E10X_LIBOPT_H */

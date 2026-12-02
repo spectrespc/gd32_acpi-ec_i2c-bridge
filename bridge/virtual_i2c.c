@@ -1,0 +1,290 @@
+/*
+ * Виртуальные I2C-устройства на стороне моста.
+ *
+ * Диапазон 0x30..0x60 не выпускается на физическую шину: все адреса —
+ * алиасы одного контроллера, управляющего лентой WS2812B (PA7) и
+ * PWM-подсветкой (PA6). Так хост может обращаться к любому адресу
+ * зарезервированного диапазона; рекомендуется 0x30.
+ *
+ * Модель регистров:
+ *   0x00 ID (0x57), 0x01 VERSION, 0x02 LED_COUNT (4), 0x03 BRIGHTNESS,
+ *   0x04 COMMIT (запись 1), 0x05 BACKLIGHT, 0x06 PWM_KHZ, 0x07 STATUS,
+ *   0x10..0x1B — 4 x (G,R,B).
+ *
+ * Запись: [reg, data...] (авто-инкремент), чтение: записать reg, читать N.
+ * Обновление ленты выполняется автоматически после записи LED-регистров
+ * или BRIGHTNESS; COMMIT=1 форсирует обновление.
+ */
+#include "virtual_i2c.h"
+
+#include <string.h>
+
+#include "backlight.h"
+#include "led_strip.h"
+#include "smbus.h"
+
+#define VIRT_LED_COUNT  4u
+
+static uint8_t g_regs[VIRT_REG_SPAN];
+static uint8_t g_ptr;
+static uint8_t g_dirty;
+
+static uint8_t read_reg(uint8_t reg)
+{
+    if (reg == VIRT_REG_COMMIT) {
+        return 0u;
+    }
+    if (reg >= VIRT_REG_SPAN) {
+        return 0u;
+    }
+    return g_regs[reg];
+}
+
+static void apply(void)
+{
+    if (g_dirty != 0u) {
+        g_dirty = 0u;
+        led_strip_show(&g_regs[VIRT_REG_LED_BASE], VIRT_LED_COUNT,
+                       g_regs[VIRT_REG_BRIGHTNESS]);
+    }
+}
+
+static void write_reg(uint8_t reg, uint8_t value)
+{
+    if (reg >= VIRT_REG_SPAN) {
+        return;
+    }
+
+    switch (reg) {
+    case VIRT_REG_BRIGHTNESS:
+        g_regs[reg] = value;
+        g_dirty = 1u;
+        break;
+    case VIRT_REG_COMMIT:
+        if (value != 0u) {
+            g_dirty = 1u;
+        }
+        break;
+    case VIRT_REG_BACKLIGHT:
+        g_regs[reg] = value;
+        backlight_set(value);
+        break;
+    default:
+        g_regs[reg] = value;
+        if ((reg >= VIRT_REG_LED_BASE) &&
+            (reg < (uint8_t)(VIRT_REG_LED_BASE + VIRT_LED_COUNT * 3u))) {
+            g_dirty = 1u;
+        }
+        break;
+    }
+}
+
+void virtual_i2c_init(void)
+{
+    memset(g_regs, 0, sizeof(g_regs));
+    g_regs[VIRT_REG_ID] = 0x57u;
+    g_regs[VIRT_REG_VERSION] = 0x01u;
+    g_regs[VIRT_REG_LED_COUNT] = VIRT_LED_COUNT;
+    g_regs[VIRT_REG_BRIGHTNESS] = 255u;
+    g_regs[VIRT_REG_BACKLIGHT] = 0u;
+    g_regs[VIRT_REG_PWM_KHZ] = 1u;
+    g_ptr = 0u;
+    g_dirty = 0u;
+
+    led_strip_init();
+    backlight_init();
+    backlight_set(0u);
+}
+
+int virt_i2c_claimed(uint8_t addr7)
+{
+    return (addr7 >= VIRT_I2C_ADDR_MIN) && (addr7 <= VIRT_I2C_ADDR_MAX);
+}
+
+i2c_result_t virt_i2c_write(uint8_t addr7, const uint8_t *data, uint16_t len)
+{
+    uint16_t i;
+
+    (void)addr7;
+
+    if ((len == 0u) || (data == 0)) {
+        return I2C_RES_OK; /* probe/quick */
+    }
+
+    g_ptr = data[0];
+    for (i = 1u; i < len; i++) {
+        write_reg(g_ptr, data[i]);
+        g_ptr = (uint8_t)((g_ptr + 1u) & (VIRT_REG_SPAN - 1u));
+    }
+    apply();
+    return I2C_RES_OK;
+}
+
+i2c_result_t virt_i2c_read(uint8_t addr7, uint8_t *data, uint16_t len)
+{
+    uint16_t i;
+
+    (void)addr7;
+
+    for (i = 0u; i < len; i++) {
+        data[i] = read_reg(g_ptr);
+        g_ptr = (uint8_t)((g_ptr + 1u) & (VIRT_REG_SPAN - 1u));
+    }
+    return I2C_RES_OK;
+}
+
+i2c_result_t virt_i2c_write_read(uint8_t addr7,
+                                 const uint8_t *w, uint16_t wlen,
+                                 uint8_t *r, uint16_t rlen)
+{
+    i2c_result_t res = virt_i2c_write(addr7, w, wlen);
+
+    if (res != I2C_RES_OK) {
+        return res;
+    }
+    return virt_i2c_read(addr7, r, rlen);
+}
+
+static uint8_t block_count(uint8_t reg)
+{
+    if (reg == VIRT_REG_ID) {
+        return 8u; /* 0x00..0x07 */
+    }
+    if ((reg >= VIRT_REG_LED_BASE) &&
+        (reg < (uint8_t)(VIRT_REG_LED_BASE + VIRT_LED_COUNT * 3u))) {
+        return (uint8_t)(VIRT_REG_LED_BASE + VIRT_LED_COUNT * 3u - reg);
+    }
+    return 0u;
+}
+
+i2c_result_t virt_i2c_smbus(uint8_t addr7, uint8_t type,
+                            const uint8_t *req, uint16_t reqlen,
+                            uint8_t *resp, uint16_t *resplen)
+{
+    uint8_t tmp[34];
+
+    switch (type) {
+    case SMBUS_QUICK:
+        if (reqlen != 0u) {
+            return I2C_RES_PARAM;
+        }
+        return I2C_RES_OK;
+
+    case SMBUS_SEND_BYTE:
+        if (reqlen != 1u) {
+            return I2C_RES_PARAM;
+        }
+        return virt_i2c_write(addr7, req, 1u);
+
+    case SMBUS_RECEIVE_BYTE:
+        if (reqlen != 0u) {
+            return I2C_RES_PARAM;
+        }
+        *resplen = 1u;
+        return virt_i2c_read(addr7, resp, 1u);
+
+    case SMBUS_WRITE_BYTE:
+    case SMBUS_WRITE_WORD:
+        if ((reqlen < 2u) || (reqlen > 3u)) {
+            return I2C_RES_PARAM;
+        }
+        *resplen = 0u;
+        return virt_i2c_write(addr7, req, reqlen);
+
+    case SMBUS_READ_BYTE:
+    case SMBUS_READ_WORD: {
+        uint16_t n = (type == SMBUS_READ_BYTE) ? 1u : 2u;
+        i2c_result_t res;
+        if (reqlen != 1u) {
+            return I2C_RES_PARAM;
+        }
+        res = virt_i2c_write(addr7, req, 1u);
+        if (res != I2C_RES_OK) {
+            return res;
+        }
+        *resplen = n;
+        return virt_i2c_read(addr7, resp, n);
+    }
+
+    case SMBUS_BLOCK_WRITE: {
+        uint8_t count;
+        if ((reqlen < 2u) || (reqlen > 34u)) {
+            return I2C_RES_PARAM;
+        }
+        count = req[1];
+        if ((uint16_t)count + 2u != reqlen) {
+            return I2C_RES_PARAM;
+        }
+        tmp[0] = req[0];
+        memcpy(&tmp[1], &req[2], count);
+        *resplen = 0u;
+        return virt_i2c_write(addr7, tmp, (uint16_t)(count + 1u));
+    }
+
+    case SMBUS_BLOCK_READ: {
+        uint8_t count;
+        i2c_result_t res;
+        if (reqlen != 1u) {
+            return I2C_RES_PARAM;
+        }
+        res = virt_i2c_write(addr7, req, 1u);
+        if (res != I2C_RES_OK) {
+            return res;
+        }
+        count = block_count(req[0]);
+        resp[0] = count;
+        if (count > 0u) {
+            res = virt_i2c_read(addr7, &resp[1], count);
+            if (res != I2C_RES_OK) {
+                return res;
+            }
+        }
+        *resplen = (uint16_t)(count + 1u);
+        return I2C_RES_OK;
+    }
+
+    case SMBUS_PROCESS_CALL: {
+        i2c_result_t res;
+        if (reqlen != 3u) {
+            return I2C_RES_PARAM;
+        }
+        res = virt_i2c_write(addr7, req, 3u);
+        if (res != I2C_RES_OK) {
+            return res;
+        }
+        *resplen = 2u;
+        return virt_i2c_read(addr7, resp, 2u);
+    }
+
+    case SMBUS_BLOCK_PROCESS_CALL: {
+        uint8_t count;
+        i2c_result_t res;
+        if ((reqlen < 2u) || (reqlen > 34u)) {
+            return I2C_RES_PARAM;
+        }
+        count = req[1];
+        if ((uint16_t)count + 2u != reqlen) {
+            return I2C_RES_PARAM;
+        }
+        tmp[0] = req[0];
+        memcpy(&tmp[1], &req[2], count);
+        res = virt_i2c_write(addr7, tmp, (uint16_t)(count + 1u));
+        if (res != I2C_RES_OK) {
+            return res;
+        }
+        count = block_count(req[0]);
+        resp[0] = count;
+        if (count > 0u) {
+            res = virt_i2c_read(addr7, &resp[1], count);
+            if (res != I2C_RES_OK) {
+                return res;
+            }
+        }
+        *resplen = (uint16_t)(count + 1u);
+        return I2C_RES_OK;
+    }
+
+    default:
+        return I2C_RES_PARAM;
+    }
+}

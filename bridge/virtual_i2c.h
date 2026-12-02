@@ -1,0 +1,39 @@
+#ifndef BRIDGE_VIRTUAL_I2C_H
+#define BRIDGE_VIRTUAL_I2C_H
+
+#include <stdint.h>
+
+#include "i2c_engine.h"
+
+/* Виртуальные I2C-устройства занимают адреса 0x30..0x60 включительно.
+ * Все адреса диапазона — алиасы одного контроллера (WS2812B + подсветка). */
+#define VIRT_I2C_ADDR_MIN   0x30u
+#define VIRT_I2C_ADDR_MAX   0x60u
+
+/* Карта регистров (запись: [reg, data...], чтение: write reg, read N). */
+#define VIRT_REG_ID         0x00u   /* RO: 0x57 */
+#define VIRT_REG_VERSION    0x01u   /* RO: 0x01 */
+#define VIRT_REG_LED_COUNT  0x02u   /* RO: 4 */
+#define VIRT_REG_BRIGHTNESS 0x03u   /* RW: 0..255 */
+#define VIRT_REG_COMMIT     0x04u   /* WO: 1 = обновить ленту */
+#define VIRT_REG_BACKLIGHT  0x05u   /* RW: 0..255 (PWM PA6) */
+#define VIRT_REG_PWM_KHZ    0x06u   /* RO: 1 (кГц) */
+#define VIRT_REG_STATUS     0x07u   /* RO: 0 */
+#define VIRT_REG_LED_BASE   0x10u   /* RW: 4 x (G,R,B) = 0x10..0x1B */
+#define VIRT_REG_SPAN       0x20u
+
+void virtual_i2c_init(void);
+int virt_i2c_claimed(uint8_t addr7);
+
+i2c_result_t virt_i2c_write(uint8_t addr7, const uint8_t *data, uint16_t len);
+i2c_result_t virt_i2c_read(uint8_t addr7, uint8_t *data, uint16_t len);
+i2c_result_t virt_i2c_write_read(uint8_t addr7,
+                                 const uint8_t *w, uint16_t wlen,
+                                 uint8_t *r, uint16_t rlen);
+
+/* SMBus-транзакция к виртуальному устройству (PEC не поддерживается). */
+i2c_result_t virt_i2c_smbus(uint8_t addr7, uint8_t type,
+                            const uint8_t *req, uint16_t reqlen,
+                            uint8_t *resp, uint16_t *resplen);
+
+#endif /* BRIDGE_VIRTUAL_I2C_H */

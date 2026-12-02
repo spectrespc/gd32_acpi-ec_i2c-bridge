@@ -13,6 +13,8 @@
 | USB DP | PA12 | AF push-pull |
 | I2C1 SCL | PB10 | AF open-drain, **нужны внешние подтяжки** |
 | I2C1 SDA | PB11 | AF open-drain, **нужны внешние подтяжки** |
+| WS2812B | PA7 | 3–4 светодиода, данные 3.3 В |
+| PWM подсветки | PA6 | TIMER2_CH0, 1 кГц, активный высокий |
 | HXTAL | OSC_IN/OSC_OUT | 24 МГц (`HXTAL_HZ=24000000`, см. ниже) |
 
 В режиме AF open-drain внутренние pull-up чипа недоступны, поэтому подтяжки
@@ -196,6 +198,53 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 - с `--persist` — стереть страницу настроек/перепрошить через SWD
   (`openocd ... -c "flash erase_sector 0 63 63 exit"` или полная прошивка).
 
+### Виртуальные I2C-устройства: WS2812B и подсветка
+
+Пины PA7 (лента WS2812B, 3–4 шт.) и PA6 (PWM-подсветка, TIMER2_CH0)
+доступны как **виртуальное I2C-устройство**. Диапазон `0x30..0x60`
+не выпускается на физическую шину: все адреса диапазона — алиасы одного
+контроллера (рекомендуется `0x30`). Реальные устройства на этих адресах
+при этом недоступны.
+
+Запись: `[reg, data...]`, чтение: записать `reg`, затем читать N байт.
+
+| Регистр | Доступ | Назначение |
+|---------|--------|------------|
+| `0x00` | RO | ID = `0x57` |
+| `0x01` | RO | версия = `0x01` |
+| `0x02` | RO | число LED = 4 |
+| `0x03` | RW | общая яркость 0..255 |
+| `0x04` | WO | `1` — принудительно обновить ленту |
+| `0x05` | RW | подсветка 0..255 (PWM PA6) |
+| `0x06` | RO | частота PWM, кГц (=1) |
+| `0x07` | RO | статус (=0) |
+| `0x10..0x1B` | RW | 4 × (G,R,B) для WS2812B |
+
+Обновление ленты выполняется автоматически после записи LED-регистров или
+яркости; `COMMIT=1` форсирует его. Подсветка применяется сразу при записи
+`0x05`.
+
+```sh
+python3 tools/gd_i2c.py led 0x30 ff0000 00ff00 0000ff --brightness 200
+python3 tools/gd_i2c.py backlight 0x30 70
+python3 tools/gd_i2c.py wread 0x30 10 12     # прочитать GRB всех LED
+```
+
+Через CP2112/ядро (после включения USB host):
+
+```sh
+# 4 LED: G,R,B на каждый (пример: красный, зелёный, синий, белый)
+i2ctransfer -y N w13@0x30 0x10 \
+    0x00 0xff 0x00  0xff 0x00 0x00  0x00 0x00 0xff  0xff 0xff 0xff
+i2ctransfer -y N w2@0x30 0x05 0x80      # подсветка 50%
+i2ctransfer -y N w1@0x30 0x03 r1@0x30   # прочитать яркость
+```
+
+Ограничения: PEC для виртуальных адресов не поддерживается; SMBus
+block-read отдаёт 8 байт для `0x00` и 12 для `0x10`; обновление ленты
+занимает ~120 мкс с запрещёнными прерываниями. Для ленты на 5 В нужен
+уровневый сдвиг данных (3.3 В может быть ниже VIH) и общий GND.
+
 ### Режим CP2112
 
 ```sh
@@ -345,6 +394,8 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - [ ] `boot` переводит в DFU, повторная прошивка проходит;
 - [ ] `mode tiny` → `i2cdetect -y N` показывает устройства;
 - [ ] `mode cp2112` → `lsusb` показывает `10c4:ea90`, загружен `hid-cp2112`;
+- [ ] `gd_i2c.py led 0x30 ff0000` зажигает первый WS2812B красным;
+- [ ] `gd_i2c.py backlight 0x30 50` меняет яркость подсветки;
 - [ ] в `dmesg` версия CP2112 `0x02`, `i2cdetect -y N` видит шину;
 - [ ] power-cycle возвращает custom после one-shot `mode tiny`;
 - [ ] прерывание питания во время DFU не ломает загрузчик.
@@ -363,6 +414,10 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - Режимы tiny/cp2112 с `--persist` требуют SWD для возврата (см. выше).
 - CP2112-режим эмулирует SMBus/I2C и минимум служебных отчётов; GPIO,
   строки PROM и OTP — заглушки.
+- Виртуальные адреса `0x30..0x60` перекрывают реальные устройства в этом
+  диапазоне; PEC для них не поддержан.
+- Тайминги WS2812B рассчитаны на 120 МГц; при другой SYSCLK их нужно
+  пересчитать (`bridge/led_strip.c`).
 - `cppcheck` в окружении отсутствует; `make lint` сообщает об этом.
 - Хостовые тесты используют stdlib `unittest` (pytest в окружении не
   установлен): `make test`.
@@ -375,7 +430,8 @@ lib/GD32Firmware/          сабмодуль CommunityGD32Cores (зафикси
 ldscripts/                 gd32e103_bl.ld, gd32e103_app.ld
 common/                    clock, time, fmc, settings, magic, startup, USB glue
 bootloader/                main, flash_if, dfu_core (vendored, изменён)
-bridge/                    main, cdc_acm_core (vendored), usb_tiny, usb_cp2112, i2c_engine, protocol, smbus
+bridge/                    main, cdc_acm_core (vendored), usb_tiny, usb_cp2112,
+                           i2c_engine, protocol, smbus, virtual_i2c, led_strip, backlight
 tools/                     gd_i2c.py, tests/test_protocol.py
 configs/                   OpenOCD ST-Link / CMSIS-DAP
 docs/usb-protocols.md      таблицы протоколов
@@ -389,7 +445,9 @@ i2c-tiny-usb-compatible vendor personality (`0403:c631`, stock Linux driver).
 Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 `dfu-util -a 0 -D build/bridge/bridge.bin`. Host CLI: `tools/gd_i2c.py`.
 Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
-custom command `0x09` and the `gd_i2c.py smbus` CLI. A CP2112-compatible HID
+custom command `0x09` and the `gd_i2c.py smbus` CLI. Virtual I2C devices at
+`0x30..0x60` drive a 3–4 LED WS2812B strip (PA7) and a PWM backlight (PA6);
+use `gd_i2c.py led` / `backlight`. A CP2112-compatible HID
 personality (`10c4:ea90`) is available via `gd_i2c.py mode cp2112` and works
 with the stock Linux `hid-cp2112` driver (I2C/SMBus; GPIO is stubbed).
 Note: the stock Luckfox Pico RV1106 image has USB host disabled; use

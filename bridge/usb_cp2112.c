@@ -20,6 +20,7 @@
 #include "i2c_engine.h"
 #include "usb_hid.h"
 #include "usbd_enum.h"
+#include "virtual_i2c.h"
 #include "version.h"
 
 #define CP2112_VID              0x10C4U
@@ -531,7 +532,11 @@ static uint8_t cp2112_data_out(usb_dev *udev, uint8_t ep_num)
         if (len > CP2112_READ_MAX) {
             len = CP2112_READ_MAX;
         }
-        r = i2c_segment_read((uint8_t)(g_out[1] >> 1), g_read_buf, len, 1);
+        if (virt_i2c_claimed((uint8_t)(g_out[1] >> 1))) {
+            r = virt_i2c_read((uint8_t)(g_out[1] >> 1), g_read_buf, len);
+        } else {
+            r = i2c_segment_read((uint8_t)(g_out[1] >> 1), g_read_buf, len, 1);
+        }
         g_read_pos = 0u;
         g_read_len = (r == I2C_RES_OK) ? len : 0u;
         set_status(r, len);
@@ -551,8 +556,13 @@ static uint8_t cp2112_data_out(usb_dev *udev, uint8_t ep_num)
             set_status(I2C_RES_PARAM, 0u);
             break;
         }
-        r = i2c_write_read((uint8_t)(g_out[1] >> 1), &g_out[5], wlen,
-                           g_read_buf, rdlen);
+        if (virt_i2c_claimed((uint8_t)(g_out[1] >> 1))) {
+            r = virt_i2c_write_read((uint8_t)(g_out[1] >> 1), &g_out[5], wlen,
+                                    g_read_buf, rdlen);
+        } else {
+            r = i2c_write_read((uint8_t)(g_out[1] >> 1), &g_out[5], wlen,
+                               g_read_buf, rdlen);
+        }
         g_read_pos = 0u;
         g_read_len = (r == I2C_RES_OK) ? rdlen : 0u;
         set_status(r, rdlen);
@@ -569,7 +579,11 @@ static uint8_t cp2112_data_out(usb_dev *udev, uint8_t ep_num)
             set_status(I2C_RES_PARAM, 0u);
             break;
         }
-        r = i2c_segment_write((uint8_t)(g_out[1] >> 1), &g_out[3], wlen, 1);
+        if (virt_i2c_claimed((uint8_t)(g_out[1] >> 1))) {
+            r = virt_i2c_write((uint8_t)(g_out[1] >> 1), &g_out[3], wlen);
+        } else {
+            r = i2c_segment_write((uint8_t)(g_out[1] >> 1), &g_out[3], wlen, 1);
+        }
         g_read_len = 0u;
         g_read_pos = 0u;
         set_status(r, 0u);

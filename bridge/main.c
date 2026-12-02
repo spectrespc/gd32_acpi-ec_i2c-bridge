@@ -25,6 +25,7 @@
 #include "usb_cp2112.h"
 #include "usb_tiny.h"
 #include "usbfs-glue.h"
+#include "virtual_i2c.h"
 
 #define CDC_CHUNK        64u
 #define CDC_TX_TIMEOUT   200u
@@ -183,6 +184,7 @@ int main(void)
     time_init();
     clock_init();
     clock_i2c_pins_init();
+    virtual_i2c_init();
 
     slot = magic_get();
     if (slot == MODE_MAGIC) {

@@ -12,6 +12,8 @@
 
 #include <string.h>
 
+#include "virtual_i2c.h"
+
 static uint8_t crc_addr(uint8_t addr7, int read)
 {
     uint8_t header = (uint8_t)((addr7 << 1) | (read ? 1u : 0u));
@@ -77,6 +79,13 @@ i2c_result_t smbus_xfer(uint8_t addr7, uint8_t type,
 
     if (addr7 >= 0x80u) {
         return I2C_RES_PARAM;
+    }
+
+    if (virt_i2c_claimed(addr7)) {
+        if (pec) {
+            return I2C_RES_PARAM; /* PEC для виртуальных не поддержан */
+        }
+        return virt_i2c_smbus(addr7, type, req, reqlen, resp, resplen);
     }
 
     switch (type) {

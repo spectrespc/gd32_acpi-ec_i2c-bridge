@@ -5,6 +5,7 @@
 #include "i2c_engine.h"
 #include "magic.h"
 #include "smbus.h"
+#include "virtual_i2c.h"
 #include "version.h"
 
 enum {
@@ -125,6 +126,15 @@ static uint32_t handle_frame(protocol_t *p, const uint8_t *frame, uint16_t len,
         flags = pl[2u + dlen];
         stop = ((flags & 0x02u) == 0u);
 
+        if (virt_i2c_claimed(addr)) {
+            if ((flags & 0x01u) != 0u) {
+                status = PROTO_PARAM; /* PEC для виртуальных не поддержан */
+            } else {
+                status = status_from_i2c(virt_i2c_write(addr, &pl[2], dlen));
+            }
+            break;
+        }
+
         if ((flags & 0x01u) != 0u) {
             /* SMBus PEC считается по (addr<<1) + данные. */
             g_txbuf[0] = (uint8_t)(addr << 1);
@@ -154,6 +164,20 @@ static uint32_t handle_frame(protocol_t *p, const uint8_t *frame, uint16_t len,
         flags = pl[2];
         if ((addr >= 0x80u) || (dlen > (uint8_t)(PROTO_MAX_FRAME - 4u))) {
             status = PROTO_PARAM;
+            break;
+        }
+
+        if (virt_i2c_claimed(addr)) {
+            if ((flags & 0x01u) != 0u) {
+                status = PROTO_PARAM;
+                break;
+            }
+            r = virt_i2c_read(addr, g_rxbuf, dlen);
+            status = status_from_i2c(r);
+            if (status == PROTO_OK) {
+                memcpy(resp, g_rxbuf, dlen);
+                rlen = dlen;
+            }
             break;
         }
 
@@ -205,6 +229,20 @@ static uint32_t handle_frame(protocol_t *p, const uint8_t *frame, uint16_t len,
         if ((rdlen > (uint8_t)(PROTO_MAX_FRAME - 4u)) ||
             (wlen > (uint8_t)(PROTO_MAX_FRAME - 5u))) {
             status = PROTO_PARAM;
+            break;
+        }
+
+        if (virt_i2c_claimed(addr)) {
+            if ((flags & 0x01u) != 0u) {
+                status = PROTO_PARAM;
+                break;
+            }
+            r = virt_i2c_write_read(addr, wdata, wlen, g_rxbuf, rdlen);
+            status = status_from_i2c(r);
+            if (status == PROTO_OK) {
+                memcpy(resp, g_rxbuf, rdlen);
+                rlen = rdlen;
+            }
             break;
         }
 

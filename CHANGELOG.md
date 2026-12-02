@@ -3,6 +3,32 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.4.0] — 2026-12-02
+
+### Добавлено / Added
+
+- Виртуальные I2C-устройства на адресах `0x30..0x60` (алиасы):
+  WS2812B на PA7 (3–4 LED, GRB, общая яркость) и PWM-подсветка на PA6
+  (TIMER2_CH0, 1 кГц, 0..255).
+  / Virtual I2C devices at `0x30..0x60` (aliases): WS2812B on PA7
+  (3–4 LEDs, GRB, global brightness) and PWM backlight on PA6.
+- Маршрутизация виртуальных адресов в custom-протоколе, SMBus, CP2112 и
+  i2c-tiny-usb.
+  / Virtual address routing in the custom protocol, SMBus, CP2112 and
+  i2c-tiny-usb.
+- CLI: `gd_i2c.py led ... --brightness` и `gd_i2c.py backlight ...`.
+  / CLI: `led` and `backlight` commands.
+- Тесты mock: виртуальные регистры, алиасы, LED/PWM, block-read (33 теста).
+  / Mock tests for virtual registers, aliases, LED/PWM, block-read (33).
+
+### Ограничения / Limitations
+
+- Весь диапазон `0x30..0x60` виртуальный: реальные устройства в нём
+  недоступны.
+  / The whole `0x30..0x60` range is virtual; real devices there are hidden.
+- PEC для виртуальных адресов не поддержан.
+  / PEC is not supported for virtual addresses.
+
 ## [0.3.1] — 2026-12-02
 
 ### Добавлено / Added
