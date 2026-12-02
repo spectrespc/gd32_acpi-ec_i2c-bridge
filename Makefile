@@ -17,6 +17,10 @@ OBJCOPY := $(CROSS)objcopy
 SIZE    := $(CROSS)size
 NM      := $(CROSS)nm
 
+# Частота внешнего кварца. Поддерживаются 8/24/25 МГц (PLL → 120 МГц,
+# USB = PLL/2.5 = 48 МГц). По умолчанию плата с 24 МГц.
+HXTAL_HZ ?= 24000000
+
 VERSION      := $(shell cat VERSION)
 VERSION_MAJ  := $(word 1,$(subst ., ,$(VERSION)))
 VERSION_MIN  := $(word 2,$(subst ., ,$(VERSION)))
@@ -43,12 +47,21 @@ INCLUDES := \
 	-I$(USB)/device/class/dfu/Include
 
 DEFS := \
-	-DHXTAL_VALUE=8000000 \
-	-DHXTAL_VALUE_8M=8000000 \
+	-DHXTAL_VALUE=$(HXTAL_HZ) \
 	-DFW_VERSION_STRING=\"$(VERSION)\" \
 	-DFW_VERSION_MAJOR=$(VERSION_MAJ) \
 	-DFW_VERSION_MINOR=$(VERSION_MIN) \
 	-DFW_VERSION_PATCH=$(VERSION_PAT)
+
+ifeq ($(HXTAL_HZ),8000000)
+DEFS += -DHXTAL_VALUE_8M=8000000
+else ifeq ($(HXTAL_HZ),24000000)
+DEFS += -DHXTAL_VALUE_24M=24000000
+else ifeq ($(HXTAL_HZ),25000000)
+DEFS += -DHXTAL_VALUE_25M=25000000
+else
+$(error HXTAL_HZ=$(HXTAL_HZ) не поддерживается: используйте 8000000, 24000000 или 25000000)
+endif
 
 COMMON_FLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 CFLAGS  := $(COMMON_FLAGS) -Os -std=gnu11 -ffunction-sections -fdata-sections \
@@ -74,7 +87,7 @@ USB_CORE := \
 	$(USB)/device/core/Source/usbd_transc.c
 
 SYSTEM := \
-	$(CMSIS)/GD/GD32E10x/Source/system_gd32e10x.c \
+	common/system_gd32e10x.c \
 	common/startup_gd32e10x.S
 
 COMMON_SRC := \

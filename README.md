@@ -13,11 +13,16 @@
 | USB DP | PA12 | AF push-pull |
 | I2C1 SCL | PB10 | AF open-drain, **нужны внешние подтяжки** |
 | I2C1 SDA | PB11 | AF open-drain, **нужны внешние подтяжки** |
-| HXTAL | OSC_IN/OSC_OUT | 8 МГц (иначе поправить `HXTAL_VALUE` в Makefile) |
+| HXTAL | OSC_IN/OSC_OUT | 24 МГц (`HXTAL_HZ=24000000`, см. ниже) |
 
 В режиме AF open-drain внутренние pull-up чипа недоступны, поэтому подтяжки
-шины I2C обязательны (обычно 4.7 кОм к 3.3 В). Внешний квартал 8 МГц
-используется для PLL: SYSCLK 120 МГц, APB1 60 МГц, USB 48 МГц (PLL/2.5).
+шины I2C обязательны (обычно 4.7 кОм к 3.3 В). Внешний кварц 24 МГц
+используется для PLL: `24 / 6 × 10 / 10 = 4 МГц`, затем `× 30 = 120 МГц`;
+SYSCLK 120 МГц, APB1 60 МГц, USB = PLL/2.5 = 48 МГц.
+
+Частота кварца задаётся в Makefile: `make HXTAL_HZ=24000000` (по умолчанию).
+Поддерживаются 8, 24 и 25 МГц; для другой частоты нужно добавить ветку
+в `common/system_gd32e10x.c`.
 
 ## Архитектура
 
@@ -81,7 +86,8 @@ git submodule update --init --recursive
 ```
 
 ```sh
-make            # bootloader + bridge
+make                        # bootloader + bridge (HXTAL 24 МГц)
+make HXTAL_HZ=8000000       # вариант платы с 8 МГц
 make size       # размеры
 make clean
 ```

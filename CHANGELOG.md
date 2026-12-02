@@ -3,6 +3,21 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.2.1] — 2026-12-02
+
+### Изменено / Changed
+
+- Тактирование переведено на внешний кварц **24 МГц** (было 8 МГц):
+  PREDV1=/6, PLL1=×10, PREDV0=/10 → 4 МГц, PLL ×30 → 120 МГц,
+  USB = PLL/2.5 = 48 МГц. Добавлен `common/system_gd32e10x.c`
+  (vendored, ветка 24 МГц).
+  / Clock switched to a **24 MHz** external crystal: PREDV1=/6, PLL1=×10,
+  PREDV0=/10 → 4 MHz, PLL ×30 → 120 MHz, USB = PLL/2.5 = 48 MHz.
+- Makefile: `HXTAL_HZ` (по умолчанию 24000000; поддержаны 8/24/25 МГц).
+  / Makefile: `HXTAL_HZ` (default 24000000; 8/24/25 MHz supported).
+- README: обновлены схема тактирования и инструкция сборки.
+  / README updated with the clock tree and build options.
+
 ## [0.2.0] — 2026-12-02
 
 ### Добавлено / Added
