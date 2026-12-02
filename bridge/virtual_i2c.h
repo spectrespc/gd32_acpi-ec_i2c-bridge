@@ -19,6 +19,10 @@
 #define VIRT_REG_BACKLIGHT  0x05u   /* RW: 0..255 (PWM PA6) */
 #define VIRT_REG_PWM_KHZ    0x06u   /* RO: 1 (кГц) */
 #define VIRT_REG_STATUS     0x07u   /* RO: 0 */
+#define VIRT_REG_LTE_RESET  0x08u   /* WO: 1 = импульс сброса LTE (PB2) */
+#define VIRT_REG_LTE_POWER  0x09u   /* RW: 0/1 питание LTE (PC13) */
+#define VIRT_REG_THERM_LO   0x0Au   /* RO: ADC NTC, младший байт */
+#define VIRT_REG_THERM_HI   0x0Bu   /* RO: ADC NTC, старший байт */
 #define VIRT_REG_LED_BASE   0x10u   /* RW: 4 x (G,R,B) = 0x10..0x1B */
 #define VIRT_REG_SPAN       0x20u
 

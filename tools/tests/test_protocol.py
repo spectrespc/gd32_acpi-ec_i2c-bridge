@@ -39,6 +39,8 @@ class MockFirmware:
         self.vreg[3] = 255
         self.vreg[6] = 1
         self.vptr = 0
+        self.vpower = 0
+        self.therm = 2048
 
     @staticmethod
     def is_virt(addr):
@@ -47,15 +49,35 @@ class MockFirmware:
     def vwrite(self, data):
         if not data:
             return
-        self.vptr = data[0]
+        reg = data[0]
+        self.vptr = reg
         for byte in data[1:]:
-            self.vreg[self.vptr & 0x1F] = byte
-            self.vptr = (self.vptr + 1) & 0x1F
+            if reg == 0x08:
+                if byte:
+                    self.events.append("lte_reset")
+            elif reg == 0x09:
+                self.vpower = byte & 1
+            elif reg in (0x0A, 0x0B):
+                pass
+            else:
+                self.vreg[reg & 0x1F] = byte
+            reg = (reg + 1) & 0x1F
+            self.vptr = reg
 
     def vread(self, n):
         out = bytearray()
         for _ in range(n):
-            out.append(self.vreg[self.vptr & 0x1F])
+            reg = self.vptr & 0x1F
+            if reg == 0x08:
+                out.append(0)
+            elif reg == 0x09:
+                out.append(self.vpower)
+            elif reg == 0x0A:
+                out.append(self.therm & 0xFF)
+            elif reg == 0x0B:
+                out.append((self.therm >> 8) & 0xFF)
+            else:
+                out.append(self.vreg[reg])
             self.vptr = (self.vptr + 1) & 0x1F
         return bytes(out)
 
@@ -471,6 +493,23 @@ class ProtocolTest(unittest.TestCase):
         self.dev.led_set(0x30, [(0, 0, 255)])
         self.assertEqual(self.dev.smbus_block_read(0x30, 0x10)[1:4],
                          b"\x00\x00\xff")
+
+    def test_lte_control(self):
+        self.assertEqual(self.dev.lte_status(0x30), 0)
+        self.dev.lte_power(0x30, True)
+        self.assertEqual(self.dev.lte_status(0x30), 1)
+        self.dev.lte_reset(0x30)
+        self.assertIn("lte_reset", self.transport.fw.events)
+        self.dev.lte_power(0x30, False)
+        self.assertEqual(self.dev.lte_status(0x30), 0)
+
+    def test_thermistor(self):
+        self.assertEqual(self.dev.therm_raw(0x30), 2048)
+        self.assertAlmostEqual(gd_i2c.ntc_temperature_c(2048), 25.0, delta=0.2)
+        self.assertIsNone(gd_i2c.ntc_temperature_c(0))
+        self.assertIsNone(gd_i2c.ntc_temperature_c(4095))
+        self.assertAlmostEqual(
+            gd_i2c.ntc_temperature_c(2048, ntc_to_gnd=False), 25.0, delta=0.2)
 
     def test_virtual_pec_rejected(self):
         with self.assertRaises(gd_i2c.DeviceNack) as ctx:

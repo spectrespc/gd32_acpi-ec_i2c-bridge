@@ -77,8 +77,7 @@ PERIPH_COMMON := \
 	$(PERIPH)/Source/gd32e10x_gpio.c \
 	$(PERIPH)/Source/gd32e10x_fmc.c \
 	$(PERIPH)/Source/gd32e10x_misc.c \
-	$(PERIPH)/Source/gd32e10x_pmu.c \
-	$(PERIPH)/Source/gd32e10x_timer.c
+	$(PERIPH)/Source/gd32e10x_pmu.c
 
 USB_CORE := \
 	$(USB)/driver/Source/drv_usb_core.c \
@@ -98,6 +97,7 @@ COMMON_SRC := \
 	common/boot.c \
 	common/fmc.c \
 	common/settings.c \
+	common/status_led.c \
 	common/usbfs-glue.c
 
 BL_SRC := \
@@ -108,7 +108,11 @@ BL_SRC := \
 	bootloader/dfu_core.c
 
 APP_SRC := \
-	$(SYSTEM) $(PERIPH_COMMON) $(PERIPH)/Source/gd32e10x_i2c.c $(USB_CORE) $(COMMON_SRC) \
+	$(SYSTEM) $(PERIPH_COMMON) \
+	$(PERIPH)/Source/gd32e10x_i2c.c \
+	$(PERIPH)/Source/gd32e10x_timer.c \
+	$(PERIPH)/Source/gd32e10x_adc.c \
+	$(USB_CORE) $(COMMON_SRC) \
 	bridge/main.c \
 	bridge/cdc_acm_core.c \
 	bridge/usb_tiny.c \
@@ -117,6 +121,7 @@ APP_SRC := \
 	bridge/smbus.c \
 	bridge/led_strip.c \
 	bridge/backlight.c \
+	bridge/board_io.c \
 	bridge/virtual_i2c.c \
 	bridge/protocol.c
 

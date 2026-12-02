@@ -16,6 +16,7 @@
 #include "clock.h"
 #include "magic.h"
 #include "settings.h"
+#include "status_led.h"
 #include "time.h"
 #include "usbfs-glue.h"
 
@@ -69,6 +70,8 @@ int main(void)
 
     time_init();
     clock_init();
+    status_led_init();
+    status_led_set_period(STATUS_LED_FAST_MS);
 
     settings_load(&g_settings);
     slot = magic_get();
@@ -85,6 +88,7 @@ int main(void)
     if (!stay && (slot != MODE_MAGIC)) {
         deadline = millis() + DFU_WINDOW_MS;
         while ((int32_t)(deadline - millis()) > 0) {
+            status_led_poll();
             if (g_dfu_request_seen != 0u) {
                 stay = 1;
                 break;
@@ -97,6 +101,8 @@ int main(void)
     }
 
     for (;;) {
+        status_led_poll();
+
         if (g_detach_requested != 0u) {
             g_detach_requested = 0u;
             if (app_is_valid() && (g_settings.hold_in_dfu == 0u)) {

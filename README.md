@@ -15,6 +15,10 @@
 | I2C1 SDA | PB11 | AF open-drain, **нужны внешние подтяжки** |
 | WS2812B | PA7 | 3–4 светодиода, данные 3.3 В |
 | PWM подсветки | PA6 | TIMER2_CH0, 1 кГц, активный высокий |
+| Индикатор | PA9 | активный высокий; BL 100 мс, app 500 мс |
+| LTE RESET_N | PB2 | активный низкий, импульс 100 мс |
+| LTE POWER | PC13 | активный высокий, по умолчанию выключен |
+| NTC 10k | PB1 | ADC0 канал 9, 12 бит, делитель 10k |
 | HXTAL | OSC_IN/OSC_OUT | 24 МГц (`HXTAL_HZ=24000000`, см. ниже) |
 
 В режиме AF open-drain внутренние pull-up чипа недоступны, поэтому подтяжки
@@ -218,6 +222,9 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 | `0x05` | RW | подсветка 0..255 (PWM PA6) |
 | `0x06` | RO | частота PWM, кГц (=1) |
 | `0x07` | RO | статус (=0) |
+| `0x08` | WO | `1` — импульс сброса LTE (PB2, 100 мс) |
+| `0x09` | RW | питание LTE: 0/1 (PC13) |
+| `0x0A..0x0B` | RO | сырой ADC NTC (u16 LE, 0..4095) |
 | `0x10..0x1B` | RW | 4 × (G,R,B) для WS2812B |
 
 Обновление ленты выполняется автоматически после записи LED-регистров или
@@ -244,6 +251,31 @@ i2ctransfer -y N w1@0x30 0x03 r1@0x30   # прочитать яркость
 block-read отдаёт 8 байт для `0x00` и 12 для `0x10`; обновление ленты
 занимает ~120 мкс с запрещёнными прерываниями. Для ленты на 5 В нужен
 уровневый сдвиг данных (3.3 В может быть ниже VIH) и общий GND.
+
+### Индикатор, LTE и термодатчик
+
+- **PA9** — светодиод работы: загрузчик мигает с периодом 100 мс
+  (~5 Гц), приложение — 500 мс (~1 Гц). Активный высокий уровень.
+- **PB2** — `RESET_N` LTE-модема: запись `1` в регистр `0x08` даёт
+  импульс низкого уровня 100 мс, затем линия возвращается в высокий.
+- **PC13** — включение питания LTE: регистр `0x09`, `1` = включено;
+  при старте выключено. При активном низком уровне инвертировать
+  `LTE_POWER_ACTIVE_HIGH` в `bridge/board_io.c`.
+- **PB1** — NTC 10k на ADC0 (канал 9): регистры `0x0A/0x0B` отдают
+  сырой 12-битный код, обновление 4 раза в секунду.
+
+```sh
+python3 tools/gd_i2c.py lte 0x30 on
+python3 tools/gd_i2c.py lte 0x30 reset
+python3 tools/gd_i2c.py lte 0x30 status
+python3 tools/gd_i2c.py temp 0x30                 # 10k NTC к GND, B=3950
+python3 tools/gd_i2c.py temp 0x30 --ntc-top       # NTC к VCC
+python3 tools/gd_i2c.py temp 0x30 --beta 3435 --r25 10000 --rseries 10000
+```
+
+Расчёт температуры (`temp`) предполагает NTC между ADC и GND и резистор
+10k к 3.3 В; для обратного включения есть `--ntc-top`. Параметры
+`--beta/--r25/--rseries` подбираются под конкретный датчик.
 
 ### Режим CP2112
 
@@ -396,6 +428,9 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - [ ] `mode cp2112` → `lsusb` показывает `10c4:ea90`, загружен `hid-cp2112`;
 - [ ] `gd_i2c.py led 0x30 ff0000` зажигает первый WS2812B красным;
 - [ ] `gd_i2c.py backlight 0x30 50` меняет яркость подсветки;
+- [ ] PA9 мигает быстро в DFU и медленно в приложении;
+- [ ] `lte on/off/reset` управляет PC13/PB2, `lte status` читает состояние;
+- [ ] `temp 0x30` показывает правдоподобную температуру (проверить с эталоном);
 - [ ] в `dmesg` версия CP2112 `0x02`, `i2cdetect -y N` видит шину;
 - [ ] power-cycle возвращает custom после one-shot `mode tiny`;
 - [ ] прерывание питания во время DFU не ломает загрузчик.
@@ -418,6 +453,11 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
   диапазоне; PEC для них не поддержан.
 - Тайминги WS2812B рассчитаны на 120 МГц; при другой SYSCLK их нужно
   пересчитать (`bridge/led_strip.c`).
+- Полярности LED/LTE и схема NTC предполагаются по умолчанию; при другой
+  разводке инвертировать в `common/status_led.c` / `bridge/board_io.c`
+  и использовать `--ntc-top`.
+- PC13 имеет ограниченную нагрузочную способность — для питания модема
+  нужен внешний ключ.
 - `cppcheck` в окружении отсутствует; `make lint` сообщает об этом.
 - Хостовые тесты используют stdlib `unittest` (pytest в окружении не
   установлен): `make test`.
@@ -447,7 +487,9 @@ Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
 custom command `0x09` and the `gd_i2c.py smbus` CLI. Virtual I2C devices at
 `0x30..0x60` drive a 3–4 LED WS2812B strip (PA7) and a PWM backlight (PA6);
-use `gd_i2c.py led` / `backlight`. A CP2112-compatible HID
+use `gd_i2c.py led` / `backlight`. The same virtual device exposes LTE
+reset/power (PB2/PC13) and a 10k NTC reading (PB1, ADC); PA9 blinks fast in
+the bootloader and slowly in the application. A CP2112-compatible HID
 personality (`10c4:ea90`) is available via `gd_i2c.py mode cp2112` and works
 with the stock Linux `hid-cp2112` driver (I2C/SMBus; GPIO is stubbed).
 Note: the stock Luckfox Pico RV1106 image has USB host disabled; use

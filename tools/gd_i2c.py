@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import math
 import struct
 import sys
 import time
@@ -63,6 +64,9 @@ VIRT_ADDR_MAX = 0x60
 VIRT_REG_BRIGHTNESS = 0x03
 VIRT_REG_COMMIT = 0x04
 VIRT_REG_BACKLIGHT = 0x05
+VIRT_REG_LTE_RESET = 0x08
+VIRT_REG_LTE_POWER = 0x09
+VIRT_REG_THERM_LO = 0x0A
 VIRT_REG_LED_BASE = 0x10
 VIRT_LED_MAX = 4
 
@@ -98,6 +102,20 @@ def crc8(data: bytes, seed: int = 0) -> int:
             else:
                 crc = (crc << 1) & 0xFF
     return crc
+
+
+def ntc_temperature_c(raw: int, beta: float = 3950.0,
+                      r25: float = 10000.0, rseries: float = 10000.0,
+                      ntc_to_gnd: bool = True) -> float | None:
+    """10k NTC: R(T)=R25*exp(B*(1/T-1/T25)); возвращает °C."""
+    if raw <= 0 or raw >= 4095:
+        return None
+    if ntc_to_gnd:
+        r_ntc = rseries * raw / (4095.0 - raw)
+    else:
+        r_ntc = rseries * (4095.0 - raw) / raw
+    inv_t = 1.0 / 298.15 + math.log(r_ntc / r25) / beta
+    return 1.0 / inv_t - 273.15
 
 
 def parse_bytes(text: str) -> bytes:
@@ -301,6 +319,18 @@ class Device:
             self.virt_write(addr, VIRT_REG_BRIGHTNESS, bytes([brightness & 0xFF]))
         self.virt_write(addr, VIRT_REG_LED_BASE, bytes(grb))
 
+    def lte_reset(self, addr: int) -> None:
+        self.virt_write(addr, VIRT_REG_LTE_RESET, b"\x01")
+
+    def lte_power(self, addr: int, on: bool) -> None:
+        self.virt_write(addr, VIRT_REG_LTE_POWER, bytes([1 if on else 0]))
+
+    def lte_status(self, addr: int) -> int:
+        return self.virt_read(addr, VIRT_REG_LTE_POWER, 1)[0] & 1
+
+    def therm_raw(self, addr: int) -> int:
+        return int.from_bytes(self.virt_read(addr, VIRT_REG_THERM_LO, 2), "little")
+
     def backlight_set(self, addr: int, percent: int) -> None:
         if not 0 <= percent <= 100:
             raise ValueError("процент должен быть 0..100")
@@ -497,6 +527,33 @@ def cmd_backlight(dev: Device, args) -> int:
     return 0
 
 
+def cmd_lte(dev: Device, args) -> int:
+    if args.action == "on":
+        dev.lte_power(args.addr, True)
+        print("LTE: включён")
+    elif args.action == "off":
+        dev.lte_power(args.addr, False)
+        print("LTE: выключен")
+    elif args.action == "reset":
+        dev.lte_reset(args.addr)
+        print("LTE: импульс сброса 100 мс")
+    else:
+        state = dev.lte_status(args.addr)
+        print(f"LTE: {'включён' if state else 'выключен'}")
+    return 0
+
+
+def cmd_temp(dev: Device, args) -> int:
+    raw = dev.therm_raw(args.addr)
+    temp = ntc_temperature_c(raw, beta=args.beta, r25=args.r25,
+                             rseries=args.rseries, ntc_to_gnd=not args.ntc_top)
+    if temp is None:
+        print(f"ADC={raw}: обрыв или КЗ датчика")
+        return 2
+    print(f"ADC={raw}  T={temp:.1f} °C")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="GD32E103 USB<->I2C bridge CLI")
     parser.add_argument("--port", help="последовательный порт (/dev/ttyACM*)")
@@ -558,6 +615,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("addr", type=lambda x: int(x, 0))
     p.add_argument("percent", type=int)
     p.set_defaults(func=cmd_backlight)
+
+    p = sub.add_parser("lte", help="LTE модем: on/off/reset/status")
+    p.add_argument("addr", type=lambda x: int(x, 0))
+    p.add_argument("action", choices=("on", "off", "reset", "status"))
+    p.set_defaults(func=cmd_lte)
+
+    p = sub.add_parser("temp", help="термодатчик 10k (NTC) на PB1")
+    p.add_argument("addr", type=lambda x: int(x, 0))
+    p.add_argument("--beta", type=float, default=3950.0)
+    p.add_argument("--r25", type=float, default=10000.0, help="R25, Ом")
+    p.add_argument("--rseries", type=float, default=10000.0, help="резистор делителя, Ом")
+    p.add_argument("--ntc-top", action="store_true",
+                   help="NTC к VCC (по умолчанию NTC к GND)")
+    p.set_defaults(func=cmd_temp)
 
     p = sub.add_parser(
         "smbus",

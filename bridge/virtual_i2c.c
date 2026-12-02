@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "backlight.h"
+#include "board_io.h"
 #include "led_strip.h"
 #include "smbus.h"
 
@@ -31,8 +32,22 @@ static uint8_t g_dirty;
 
 static uint8_t read_reg(uint8_t reg)
 {
-    if (reg == VIRT_REG_COMMIT) {
+    uint16_t raw;
+
+    switch (reg) {
+    case VIRT_REG_COMMIT:
+    case VIRT_REG_LTE_RESET:
         return 0u;
+    case VIRT_REG_LTE_POWER:
+        return (uint8_t)(board_io_lte_power_get() ? 1u : 0u);
+    case VIRT_REG_THERM_LO:
+        raw = board_io_therm_raw();
+        return (uint8_t)(raw & 0xFFu);
+    case VIRT_REG_THERM_HI:
+        raw = board_io_therm_raw();
+        return (uint8_t)(raw >> 8);
+    default:
+        break;
     }
     if (reg >= VIRT_REG_SPAN) {
         return 0u;
@@ -69,6 +84,17 @@ static void write_reg(uint8_t reg, uint8_t value)
         g_regs[reg] = value;
         backlight_set(value);
         break;
+    case VIRT_REG_LTE_RESET:
+        if (value != 0u) {
+            board_io_lte_reset();
+        }
+        break;
+    case VIRT_REG_LTE_POWER:
+        board_io_lte_power((value != 0u) ? 1 : 0);
+        break;
+    case VIRT_REG_THERM_LO:
+    case VIRT_REG_THERM_HI:
+        break; /* read-only */
     default:
         g_regs[reg] = value;
         if ((reg >= VIRT_REG_LED_BASE) &&
@@ -148,7 +174,7 @@ i2c_result_t virt_i2c_write_read(uint8_t addr7,
 static uint8_t block_count(uint8_t reg)
 {
     if (reg == VIRT_REG_ID) {
-        return 8u; /* 0x00..0x07 */
+        return 16u; /* 0x00..0x0F */
     }
     if ((reg >= VIRT_REG_LED_BASE) &&
         (reg < (uint8_t)(VIRT_REG_LED_BASE + VIRT_LED_COUNT * 3u))) {

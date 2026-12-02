@@ -14,6 +14,7 @@
 
 #include "gd32e10x.h"
 
+#include "board_io.h"
 #include "boot.h"
 #include "cdc_acm_core.h"
 #include "clock.h"
@@ -21,6 +22,7 @@
 #include "magic.h"
 #include "protocol.h"
 #include "settings.h"
+#include "status_led.h"
 #include "time.h"
 #include "usb_cp2112.h"
 #include "usb_tiny.h"
@@ -168,6 +170,8 @@ static void cdc_loop(void)
             armed = 1u;
         }
 
+        status_led_poll();
+        board_io_poll();
         handle_deferred();
     }
 }
@@ -184,6 +188,9 @@ int main(void)
     time_init();
     clock_init();
     clock_i2c_pins_init();
+    status_led_init();
+    status_led_set_period(STATUS_LED_SLOW_MS);
+    board_io_init();
     virtual_i2c_init();
 
     slot = magic_get();
@@ -212,6 +219,9 @@ int main(void)
         for (;;) {
             /* Tiny обслуживается control-запросами, CP2112 — interrupt
              * endpoints; всё выполняется в USB ISR. */
+            status_led_poll();
+            board_io_poll();
+            __WFI();
         }
     }
 

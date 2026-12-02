@@ -3,6 +3,28 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.5.0] — 2026-12-02
+
+### Добавлено / Added
+
+- Индикатор PA9: быстрое мигание в загрузчике (100 мс) и медленное в
+  приложении (500 мс).
+  / PA9 status LED: fast blink in bootloader, slow in the application.
+- Управление LTE: PB2 `RESET_N` (импульс 100 мс) и PC13 питание
+  (регистры `0x08`/`0x09`), состояние читается.
+  / LTE control: PB2 reset pulse and PC13 power via registers.
+- Термодатчик 10k на PB1 (ADC0 канал 9): сырой код в регистрах
+  `0x0A/0x0B`, CLI `temp` с расчётом NTC (Beta, R25, делитель).
+  / 10k NTC on PB1: raw ADC registers and NTC temperature CLI.
+- Тесты mock расширены до 35.
+  / Mock tests extended to 35.
+
+### Примечания / Notes
+
+- Полярности LED/LTE и схема NTC — по умолчанию (LED/LTE активны высоко,
+  NTC к GND); при другой разводке инвертировать константы.
+  / Default polarities/divider documented; adjust constants for other wiring.
+
 ## [0.4.0] — 2026-12-02
 
 ### Добавлено / Added
