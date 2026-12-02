@@ -173,6 +173,7 @@ static void cdc_loop(void)
         status_led_poll();
         board_io_poll();
         handle_deferred();
+        virtual_i2c_poll();
     }
 }
 
@@ -209,6 +210,7 @@ int main(void)
     if (one_shot_mode == 0u) {
         mode = g_settings.default_mode;
     }
+    virtual_i2c_set_mode(mode);
 
     i2c_engine_init(speed_from_code(g_settings.speed_code));
     protocol_init(&g_proto, mode, i2c_engine_speed());
@@ -221,6 +223,7 @@ int main(void)
              * endpoints; всё выполняется в USB ISR. */
             status_led_poll();
             board_io_poll();
+            virtual_i2c_poll();
             __WFI();
         }
     }

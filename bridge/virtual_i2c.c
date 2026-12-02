@@ -19,8 +19,13 @@
 
 #include <string.h>
 
+#include "time.h"
+
 #include "backlight.h"
 #include "board_io.h"
+#include "boot.h"
+#include "magic.h"
+#include "settings.h"
 #include "led_strip.h"
 #include "smbus.h"
 
@@ -29,6 +34,10 @@
 static uint8_t g_regs[VIRT_REG_SPAN];
 static uint8_t g_ptr;
 static uint8_t g_dirty;
+static uint8_t g_current_mode;
+static uint8_t g_mode_pending;
+static uint8_t g_mode_request;
+static uint8_t g_mode_persist;
 
 static uint8_t read_reg(uint8_t reg)
 {
@@ -46,6 +55,8 @@ static uint8_t read_reg(uint8_t reg)
     case VIRT_REG_THERM_HI:
         raw = board_io_therm_raw();
         return (uint8_t)(raw >> 8);
+    case VIRT_REG_MODE:
+        return g_current_mode;
     default:
         break;
     }
@@ -95,6 +106,15 @@ static void write_reg(uint8_t reg, uint8_t value)
     case VIRT_REG_THERM_LO:
     case VIRT_REG_THERM_HI:
         break; /* read-only */
+    case VIRT_REG_MODE: {
+        uint8_t mode = (uint8_t)(value & 0x7Fu);
+        if (mode <= BRIDGE_MODE_CP2112) {
+            g_mode_request = mode;
+            g_mode_persist = ((value & 0x80u) != 0u) ? 1u : 0u;
+            g_mode_pending = 1u;
+        }
+        break;
+    }
     default:
         g_regs[reg] = value;
         if ((reg >= VIRT_REG_LED_BASE) &&
@@ -116,10 +136,41 @@ void virtual_i2c_init(void)
     g_regs[VIRT_REG_PWM_KHZ] = 1u;
     g_ptr = 0u;
     g_dirty = 0u;
+    g_current_mode = BRIDGE_MODE_CUSTOM;
+    g_mode_pending = 0u;
+    g_mode_request = BRIDGE_MODE_CUSTOM;
+    g_mode_persist = 0u;
 
     led_strip_init();
     backlight_init();
     backlight_set(0u);
+}
+
+void virtual_i2c_set_mode(uint8_t mode)
+{
+    g_current_mode = mode;
+}
+
+void virtual_i2c_poll(void)
+{
+    settings_t s;
+
+    if (g_mode_pending == 0u) {
+        return;
+    }
+    g_mode_pending = 0u;
+
+    /* Дать хосту дочитать ответ на I2C-транзакцию. */
+    delay_ms(50);
+
+    if (g_mode_persist != 0u) {
+        settings_load(&s);
+        s.default_mode = g_mode_request;
+        (void)settings_save(&s);
+    }
+
+    magic_set_mode(g_mode_request);
+    boot_reset();
 }
 
 int virt_i2c_claimed(uint8_t addr7)

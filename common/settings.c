@@ -30,7 +30,7 @@ static void settings_defaults(settings_t *s)
 {
     memset(s, 0, sizeof(*s));
     s->magic = SETTINGS_MAGIC;
-    s->default_mode = BRIDGE_MODE_CUSTOM;
+    s->default_mode = BRIDGE_MODE_CP2112;
     s->hold_in_dfu = 0u;
     s->speed_code = 0u;
     s->crc8 = crc8((const uint8_t *)s, offsetof(settings_t, crc8));

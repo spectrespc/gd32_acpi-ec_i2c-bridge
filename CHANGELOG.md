@@ -3,6 +3,26 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.6.0] — 2026-12-02
+
+### Изменено / Changed
+
+- **Режим по умолчанию — CP2112** (`10c4:ea90`). Магия настроек поднята до
+  v2 (`0x5A79`), старые настройки сбрасываются на CP2112.
+  / **Default mode is CP2112**; settings magic bumped to v2, old settings
+  fall back to CP2112.
+- Виртуальный регистр `0x0C` для переключения режима без CDC
+  (`mode | 0x80` = persist, затем reset).
+  / Virtual register `0x0C` switches modes without CDC.
+- Makefile: `mode-custom-swd` / `mode-cp2112-swd` (RAM-слот магии через
+  OpenOCD) для аварийного переключения.
+  / SWD mode-switch targets.
+
+### Примечания / Notes
+
+- Для CP2112 по умолчанию на хосте нужен `hid-cp2112` и USB host.
+  / Host needs `hid-cp2112` and USB host for the default mode.
+
 ## [0.5.2] — 2026-12-02
 
 ### Исправлено / Fixed

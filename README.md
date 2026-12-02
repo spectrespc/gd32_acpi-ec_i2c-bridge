@@ -188,6 +188,35 @@ python3 tools/gd_i2c.py smbus --pec read-byte 0x50 0x10
 
 Полные таблицы кадров — в [docs/usb-protocols.md](docs/usb-protocols.md).
 
+### Режимы и режим по умолчанию
+
+**По умолчанию устройство стартует в режиме CP2112** (HID `10c4:ea90`).
+Старые настройки (магия v1) считаются невалидными и сбрасываются на CP2112.
+
+Переключение:
+
+```sh
+# из custom (CDC):
+python3 tools/gd_i2c.py mode custom
+python3 tools/gd_i2c.py mode tiny [--persist]
+python3 tools/gd_i2c.py mode cp2112 [--persist]
+
+# из CP2112/tiny, где CDC отсутствует — через регистр 0x0C:
+i2cset -y N 0x30 0x0C 0x80   # persistent custom
+i2cset -y N 0x30 0x0C 0x00   # custom до сброса
+i2cset -y N 0x30 0x0C 0x82   # persistent CP2112
+```
+
+`0x0C`: младшие 2 бита — режим (0 custom, 1 tiny, 2 cp2112), бит 7 —
+сохранить в настройках. Запись перезагружает устройство.
+
+Аварийное переключение без USB (только SWD):
+
+```sh
+make OPENOCD_CFG=configs/openocd-cmsisdap.cfg mode-custom-swd
+make OPENOCD_CFG=configs/openocd-cmsisdap.cfg mode-cp2112-swd
+```
+
 ### Режим i2c-tiny-usb
 
 ```sh
@@ -242,6 +271,7 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 | `0x08` | WO | `1` — импульс сброса LTE (PB2, 100 мс) |
 | `0x09` | RW | питание LTE: 0/1 (PC13) |
 | `0x0A..0x0B` | RO | сырой ADC NTC (u16 LE, 0..4095) |
+| `0x0C` | WO | режим: 0/1/2, бит 7 = persist, затем reset |
 | `0x10..0x1B` | RW | 4 × (G,R,B) для WS2812B |
 
 Обновление ленты выполняется автоматически после записи LED-регистров или
@@ -316,8 +346,8 @@ transfer status, force read) и служебные feature-отчёты, нео�
 драйверу. GPIO-пины, строки PROM и OTP — заглушки: реальные GPIO не
 эмулируются. Скорость задаётся драйвером через feature report `0x06`.
 
-Возврат в custom: one-shot режим — переподключить питание; `--persist`
-требует SWD/перепрошивки (как и tiny).
+Возврат в custom: one-shot — переподключить питание/сброс; для
+`--persist` — `i2cset -y N 0x30 0x0C 0x80` или `make ... mode-custom-swd`.
 
 ### Совместимость с ядром: отличие от первоначального плана
 
@@ -435,7 +465,8 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
   (у C8T6 64 КиБ, но образы укладываются и страница настроек не затрагивается).
 - DFU: `28e9:0004`, `dfu-util 0.11` прошивает 20320 байт, выводит `Done!`
   (exit 0); после сброса устройство появляется как `04d8:0fc8`.
-- `gd_i2c.py info`: firmware 0.5.1, bootloader 0.1.0, custom, 100 кГц.
+- `gd_i2c.py info`: firmware 0.6.0, bootloader 0.1.0, custom, 100 кГц
+  (после переключения из CP2112 через `0x0C`).
 - Дамп регистров `0x00..0x0F`: `57 01 04 ff 00 00 01 00 00 00 ...` (ID,
   версия, 4 LED, яркость, PWM, сырой ADC).
 - `led`, `backlight`, `lte on/off/status/reset`, `temp` выполняются без ошибок.

@@ -137,7 +137,7 @@ APP_HEX := $(BUILD)/bridge/bridge.hex
 
 BL_LIMIT := 15872
 
-.PHONY: all bootloader bridge size clean flash-bl flash-app flash-app-swd test lint
+.PHONY: all bootloader bridge size clean flash-bl flash-app flash-app-swd mode-custom-swd mode-cp2112-swd test lint
 
 all: bootloader bridge
 
@@ -203,6 +203,15 @@ flash-bl: bootloader
 flash-app-swd: bridge
 	openocd -f $(OPENOCD_CFG) \
 		-c "program $(APP_BIN) 0x08004000 verify reset exit"
+
+# Аварийное переключение режима без CDC (через RAM-слот магии).
+mode-custom-swd:
+	openocd -f $(OPENOCD_CFG) \
+		-c "init; reset halt; mww 0x20004FF0 0x4D4F4431; mww 0x20004FF4 0; resume; exit"
+
+mode-cp2112-swd:
+	openocd -f $(OPENOCD_CFG) \
+		-c "init; reset halt; mww 0x20004FF0 0x4D4F4431; mww 0x20004FF4 2; resume; exit"
 
 # Плоский DFU: адрес образа задаёт сам загрузчик (APP_BASE_ADDR).
 flash-app: bridge

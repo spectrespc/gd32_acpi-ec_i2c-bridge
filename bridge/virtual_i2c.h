@@ -23,10 +23,13 @@
 #define VIRT_REG_LTE_POWER  0x09u   /* RW: 0/1 питание LTE (PC13) */
 #define VIRT_REG_THERM_LO   0x0Au   /* RO: ADC NTC, младший байт */
 #define VIRT_REG_THERM_HI   0x0Bu   /* RO: ADC NTC, старший байт */
+#define VIRT_REG_MODE       0x0Cu   /* WO: mode | 0x80=persist, затем reset */
 #define VIRT_REG_LED_BASE   0x10u   /* RW: 4 x (G,R,B) = 0x10..0x1B */
 #define VIRT_REG_SPAN       0x20u
 
 void virtual_i2c_init(void);
+void virtual_i2c_set_mode(uint8_t mode);
+void virtual_i2c_poll(void);
 int virt_i2c_claimed(uint8_t addr7);
 
 i2c_result_t virt_i2c_write(uint8_t addr7, const uint8_t *data, uint16_t len);

@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define SETTINGS_MAGIC 0x5A78u
+#define SETTINGS_MAGIC 0x5A79u /* v2: default_mode = CP2112 */
 
 typedef struct {
     uint16_t magic;
