@@ -37,6 +37,7 @@ static uint8_t g_current_mode;
 static uint8_t g_mode_pending;
 static uint8_t g_mode_request;
 static uint8_t g_mode_persist;
+static uint8_t g_dfu_pending;
 
 static uint8_t read_reg(uint8_t reg)
 {
@@ -56,6 +57,8 @@ static uint8_t read_reg(uint8_t reg)
         return (uint8_t)(raw >> 8);
     case VIRT_REG_MODE:
         return g_current_mode;
+    case VIRT_REG_DFU:
+        return 0u;
     default:
         break;
     }
@@ -114,6 +117,11 @@ static void write_reg(uint8_t reg, uint8_t value)
         }
         break;
     }
+    case VIRT_REG_DFU:
+        if (value != 0u) {
+            g_dfu_pending = 1u;
+        }
+        break;
     default:
         g_regs[reg] = value;
         if ((reg >= VIRT_REG_LED_BASE) &&
@@ -139,6 +147,7 @@ void virtual_i2c_init(void)
     g_mode_pending = 0u;
     g_mode_request = BRIDGE_MODE_CUSTOM;
     g_mode_persist = 0u;
+    g_dfu_pending = 0u;
 
     led_strip_init();
     backlight_init();
@@ -153,6 +162,13 @@ void virtual_i2c_set_mode(uint8_t mode)
 void virtual_i2c_poll(void)
 {
     settings_t s;
+
+    if (g_dfu_pending != 0u) {
+        g_dfu_pending = 0u;
+        delay_ms(50);
+        magic_set(BOOT_MAGIC);
+        boot_reset();
+    }
 
     if (g_mode_pending == 0u) {
         return;

@@ -271,6 +271,7 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 | `0x09` | RW | питание LTE: 0/1 (PC13) |
 | `0x0A..0x0B` | RO | сырой ADC NTC (u16 LE, 0..4095) |
 | `0x0C` | WO | режим: 0/1/2, бит 7 = persist, затем reset |
+| `0x0D` | WO | `1` — перезагрузка в DFU |
 | `0x10..0x1B` | RW | 4 × (G,R,B) для WS2812B |
 
 Обновление ленты выполняется автоматически после записи LED-регистров или
@@ -457,6 +458,36 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
   минимальная прошивка загрузчика/приложения.
 - `hold_in_dfu` автоматически снимается после успешной DFU-прошивки.
 
+## Обновление из BusyBox (без dfu-util/libusb)
+
+В репозитории есть `tools/gd32_dfu.c` — минимальный DFU-клиент на
+Linux usbfs (`/dev/bus/usb`) и `i2c-dev`. Сторонние библиотеки не нужны.
+
+Сборка:
+
+```sh
+make gd32_dfu-host          # для текущего ПК
+make gd32_dfu-arm CROSS_ARM=/path/to/arm-rockchip830-linux-uclibcgnueabihf-
+```
+
+Статический бинарник положить в rootfs Luckfox (например,
+`/usr/bin/gd32_dfu`). Использование:
+
+```sh
+gd32_dfu flash /tmp/bridge.bin   # триггер DFU через CP2112 reg 0x0D
+gd32_dfu info
+```
+
+Что делает `flash`: находит i2c-адаптер CP2112, пишет виртуальный регистр
+`0x0D = 1`, ждёт `28e9:0004`, скачивает образ блоками по 64 байта,
+проверяет UPLOAD-чтением, выполняет манифест. После сброса устройство
+возвращается в CP2112. `--no-trigger` — если уже в DFU; `--no-verify` —
+без обратного чтения.
+
+Требования: включённый USB host и `hid-cp2112` на Luckfox, root (или udev
+для `/dev/bus/usb` и `/dev/i2c-*`). Если устройство в custom/tiny, сначала
+переключить в CP2112 (или вручную войти в DFU, затем `--no-trigger`).
+
 ## Проверено на железе (2026-12-02)
 
 - DAPLink `d6e7:3507` (CMSIS-DAP v2), цель GD32E103 определяется как
@@ -486,6 +517,8 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
   `i2ctransfer` пишет GRB, читает термодатчик и управляет LTE. Без команды
   SMBus Quick `i2cdetect` пропускает часть адресов — это нормально для
   CP2112.
+- `gd32_dfu flash` (usbfs, без libusb) проверен: триггер через reg 0x0D,
+  download 20572 Б, verify 322 блоков, манифест, возврат в CP2112.
 - Возврат из tiny/CP2112 в custom без `--persist`: сброс через SWD
   (`openocd ... -c "reset run"`) или переподключение питания.
 
@@ -550,7 +583,7 @@ common/                    clock, time, fmc, settings, magic, startup, USB glue
 bootloader/                main, flash_if, dfu_core (vendored, изменён)
 bridge/                    main, cdc_acm_core (vendored), usb_tiny, usb_cp2112,
                            i2c_engine, protocol, smbus, virtual_i2c, led_strip, backlight
-tools/                     gd_i2c.py, tests/test_protocol.py
+tools/                     gd_i2c.py, gd32_dfu.c, tests/
 configs/                   OpenOCD ST-Link / CMSIS-DAP
 docs/usb-protocols.md      таблицы протоколов
 ```

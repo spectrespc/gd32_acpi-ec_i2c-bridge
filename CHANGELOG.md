@@ -3,6 +3,19 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.7.0] — 2026-12-02
+
+### Добавлено / Added
+
+- `tools/gd32_dfu.c` — DFU-клиент без libusb/dfu-util: usbfs +
+  i2c-dev, триггер через виртуальный регистр `0x0D`, download/verify/
+  manifest. Сборка `make gd32_dfu-host` / `gd32_dfu-arm`.
+  / Dependency-free DFU client (usbfs + i2c-dev), trigger register 0x0D.
+- Виртуальный регистр `0x0D` (перезагрузка в DFU).
+  / Virtual register `0x0D` (reboot to DFU).
+- README: обновление из BusyBox, сборка под Luckfox.
+  / README: BusyBox/Luckfox update instructions.
+
 ## [0.6.1] — 2026-12-02
 
 ### Изменено / Changed

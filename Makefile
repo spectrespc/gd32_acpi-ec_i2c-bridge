@@ -137,7 +137,11 @@ APP_HEX := $(BUILD)/bridge/bridge.hex
 
 BL_LIMIT := 15872
 
-.PHONY: all bootloader bridge size clean flash-bl flash-app flash-app-swd mode-custom-swd mode-cp2112-swd test lint
+HOSTCC    ?= cc
+CROSS_ARM ?= arm-rockchip830-linux-uclibcgnueabihf-
+
+.PHONY: all bootloader bridge size clean flash-bl flash-app flash-app-swd \
+        mode-custom-swd mode-cp2112-swd gd32_dfu-host gd32_dfu-arm test lint
 
 all: bootloader bridge
 
@@ -216,6 +220,14 @@ mode-cp2112-swd:
 # Плоский DFU: адрес образа задаёт сам загрузчик (APP_BASE_ADDR).
 flash-app: bridge
 	dfu-util -a 0 -D $(APP_BIN)
+
+gd32_dfu-host: tools/gd32_dfu.c
+	@mkdir -p $(BUILD)/tools
+	$(HOSTCC) -O2 -Wall -Wextra -o $(BUILD)/tools/gd32_dfu $<
+
+gd32_dfu-arm: tools/gd32_dfu.c
+	@mkdir -p $(BUILD)/tools
+	$(CROSS_ARM)gcc -static -O2 -Wall -Wextra -o $(BUILD)/tools/gd32_dfu-arm $<
 
 test:
 	python3 -m unittest discover -s tools/tests -v
