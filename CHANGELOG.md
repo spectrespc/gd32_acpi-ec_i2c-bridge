@@ -3,6 +3,23 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.5.2] — 2026-12-02
+
+### Исправлено / Fixed
+
+- i2c-tiny-usb: маска BEGIN/END (`bRequest & ~3`) применялась ко всем
+  командам и ломала `CMD_GET_FUNC` (0x01), из-за чего адаптер не объявлял
+  SMBus-функции. Теперь маска только для `CMD_I2C_IO`; `i2cdetect`,
+  `i2cget`, `i2cset` работают.
+  / Fixed tiny GET_FUNC: the BEGIN/END mask is applied only to CMD_I2C_IO,
+  so SMBus functionality is advertised and i2cdetect/i2cget/i2cset work.
+
+### Проверено / Verified
+
+- Скорости 100/400 кГц (INFO), tiny (0403:c631, i2c-18) и CP2112
+  (10c4:ea90, i2c-18) на реальной плате; дамп регистров, LED/PWM/LTE/NTC.
+  / 100/400 kHz, tiny and CP2112 modes verified on hardware.
+
 ## [0.5.1] — 2026-12-02
 
 ### Исправлено / Fixed

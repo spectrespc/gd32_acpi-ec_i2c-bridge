@@ -286,7 +286,11 @@ usb_reqsta __wrap_usbd_vendor_request(usb_core_driver *udev, usb_req *req)
         return REQ_NOTSUPP;
     }
 
-    base = (uint8_t)(req->bRequest & (uint8_t)~3u);
+    /* Маску BEGIN/END (младшие 2 бита) применяем только к CMD_I2C_IO;
+     * команды 0..3 (ECHO/GET_FUNC/SET_DELAY/GET_STATUS) идут как есть. */
+    base = (req->bRequest >= CMD_I2C_IO)
+         ? (uint8_t)(req->bRequest & (uint8_t)~3u)
+         : req->bRequest;
 
     switch (base) {
     case CMD_ECHO:
