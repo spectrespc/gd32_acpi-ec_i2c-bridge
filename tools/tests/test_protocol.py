@@ -31,7 +31,7 @@ class MockFirmware:
         self.ptr = {addr: 0 for addr in self.mem}
         self.block = {}
 
-        # Виртуальный контроллер WS2812B/PWM (адреса 0x30..0x60).
+        # Виртуальный контроллер WS2812B/PWM (один адрес 0x30).
         self.vreg = bytearray(0x20)
         self.vreg[0] = 0x57
         self.vreg[1] = 0x01
@@ -44,7 +44,7 @@ class MockFirmware:
 
     @staticmethod
     def is_virt(addr):
-        return 0x30 <= addr <= 0x60
+        return addr == 0x30
 
     def vwrite(self, data):
         if not data:
@@ -394,7 +394,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(self.dev.write_read(0x21, b"\x01", 2), b"\xbb\xcc")
 
     def test_scan(self):
-        expected = [0x20, 0x21, 0x22, 0x23] + list(range(0x30, 0x61))
+        expected = [0x20, 0x21, 0x22, 0x23, 0x30]
         self.assertEqual(self.dev.scan(0x08, 0x77), expected)
 
     def test_nack_on_missing_device(self):
@@ -474,9 +474,13 @@ class ProtocolTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.dev.smbus_block_write(0x21, 0x00, bytes(33))
 
-    def test_virtual_aliases(self):
-        for addr in (0x30, 0x45, 0x60):
-            self.assertEqual(self.dev.virt_read(addr, 0x00, 1), b"\x57")
+    def test_virtual_address_only(self):
+        self.assertEqual(self.dev.virt_read(0x30, 0x00, 1), b"\x57")
+        for addr in (0x31, 0x45, 0x60):
+            with self.assertRaises(ValueError):
+                self.dev.virt_read(addr, 0x00, 1)
+            with self.assertRaises(gd_i2c.DeviceNack):
+                self.dev.write_read(addr, b"\x00", 1)
 
     def test_virtual_led_regs(self):
         self.dev.led_set(0x30, [(255, 0, 0), (0, 255, 0)], brightness=128)

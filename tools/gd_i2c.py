@@ -60,8 +60,7 @@ SMBUS_BLOCK_PROCESS_CALL = 10
 SMBUS_BLOCK_MAX = 32
 
 # Виртуальный контроллер WS2812B + PWM-подсветки (адреса 0x30..0x60).
-VIRT_ADDR_MIN = 0x30
-VIRT_ADDR_MAX = 0x60
+VIRT_ADDR = 0x30
 VIRT_REG_BRIGHTNESS = 0x03
 VIRT_REG_COMMIT = 0x04
 VIRT_REG_BACKLIGHT = 0x05
@@ -300,13 +299,13 @@ class Device:
     # --- виртуальные устройства ---
 
     def virt_write(self, addr: int, reg: int, data: bytes) -> None:
-        if not VIRT_ADDR_MIN <= addr <= VIRT_ADDR_MAX:
-            raise ValueError("адрес вне виртуального диапазона 0x30..0x60")
+        if addr != VIRT_ADDR:
+            raise ValueError("виртуальное устройство только на 0x30")
         self.write(addr, bytes([reg & 0xFF]) + data)
 
     def virt_read(self, addr: int, reg: int, count: int) -> bytes:
-        if not VIRT_ADDR_MIN <= addr <= VIRT_ADDR_MAX:
-            raise ValueError("адрес вне виртуального диапазона 0x30..0x60")
+        if addr != VIRT_ADDR:
+            raise ValueError("виртуальное устройство только на 0x30")
         return self.write_read(addr, bytes([reg & 0xFF]), count)
 
     def led_set(self, addr: int, colors, brightness: int | None = None) -> None:

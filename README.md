@@ -251,10 +251,9 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 ### Виртуальные I2C-устройства: WS2812B и подсветка
 
 Пины PA7 (лента WS2812B, 3–4 шт.) и PA6 (PWM-подсветка, TIMER2_CH0)
-доступны как **виртуальное I2C-устройство**. Диапазон `0x30..0x60`
-не выпускается на физическую шину: все адреса диапазона — алиасы одного
-контроллера (рекомендуется `0x30`). Реальные устройства на этих адресах
-при этом недоступны.
+доступны как **одно виртуальное I2C-устройство на адресе `0x30`**
+(меняется константой `VIRT_I2C_ADDR` в `bridge/virtual_i2c.h`). Остальные
+адреса проходят на реальную шину I2C1.
 
 Запись: `[reg, data...]`, чтение: записать `reg`, затем читать N байт.
 
@@ -479,9 +478,9 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
   шина I2C1 без подключённых slave-устройств (scan 0x08..0x2F и 0x61..0x77
   пуст), поэтому тайминги 400 кГц осциллографом не измерялись.
 - **i2c-tiny-usb**: после `mode tiny` — `0403:c631`, драйвер `i2c-tiny-usb`,
-  адаптер `i2c-18`; `i2cdetect -y 18` показывает весь диапазон
-  `0x30..0x60`, `i2cget 0x30 0x00` → `0x57`, `i2cset 0x30 0x05 0x40` и
-  обратное чтение работают.
+  адаптер `i2c-18`; `i2cdetect -y 18` показывает один адрес `0x30`,
+  `i2cget 0x30 0x00` → `0x57`, `i2cset 0x30 0x05 0x40` и обратное
+  чтение работают.
 - **CP2112**: `10c4:ea90`, `hid-cp2112`, `Part Number 0x0C / Device
   Version 0x02`, адаптер `i2c-18`; `i2cget 0x30 0x00` → `0x57`,
   `i2ctransfer` пишет GRB, читает термодатчик и управляет LTE. Без команды
@@ -528,8 +527,8 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - Режимы tiny/cp2112 с `--persist` требуют SWD для возврата (см. выше).
 - CP2112-режим эмулирует SMBus/I2C и минимум служебных отчётов; GPIO,
   строки PROM и OTP — заглушки.
-- Виртуальные адреса `0x30..0x60` перекрывают реальные устройства в этом
-  диапазоне; PEC для них не поддержан.
+- Виртуальное устройство занимает один адрес `0x30`; PEC для него не
+  поддержан. Остальные адреса доступны реальной шине.
 - Тайминги WS2812B рассчитаны на 120 МГц; при другой SYSCLK их нужно
   пересчитать (`bridge/led_strip.c`).
 - Полярности LED/LTE и схема NTC предполагаются по умолчанию; при другой
@@ -565,7 +564,7 @@ Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 `dfu-util -a 0 -D build/bridge/bridge.bin`. Host CLI: `tools/gd_i2c.py`.
 Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
 custom command `0x09` and the `gd_i2c.py smbus` CLI. Virtual I2C devices at
-`0x30..0x60` drive a 3–4 LED WS2812B strip (PA7) and a PWM backlight (PA6);
+`0x30` drive a 3–4 LED WS2812B strip (PA7) and a PWM backlight (PA6);
 use `gd_i2c.py led` / `backlight`. The same virtual device exposes LTE
 reset/power (PB2/PC13) and a 10k NTC reading (PB1, ADC); PA9 blinks fast in
 the bootloader and slowly in the application. A CP2112-compatible HID

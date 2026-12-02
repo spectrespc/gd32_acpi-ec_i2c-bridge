@@ -1,10 +1,9 @@
 /*
  * Виртуальные I2C-устройства на стороне моста.
  *
- * Диапазон 0x30..0x60 не выпускается на физическую шину: все адреса —
- * алиасы одного контроллера, управляющего лентой WS2812B (PA7) и
- * PWM-подсветкой (PA6). Так хост может обращаться к любому адресу
- * зарезервированного диапазона; рекомендуется 0x30.
+ * Адрес VIRT_I2C_ADDR (по умолчанию 0x30) не выпускается на физическую
+ * шину; остальные адреса проходят на реальную I2C. Контроллер управляет
+ * лентой WS2812B (PA7), PWM-подсветкой (PA6), LTE и NTC.
  *
  * Модель регистров:
  *   0x00 ID (0x57), 0x01 VERSION, 0x02 LED_COUNT (4), 0x03 BRIGHTNESS,
@@ -175,7 +174,7 @@ void virtual_i2c_poll(void)
 
 int virt_i2c_claimed(uint8_t addr7)
 {
-    return (addr7 >= VIRT_I2C_ADDR_MIN) && (addr7 <= VIRT_I2C_ADDR_MAX);
+    return addr7 == VIRT_I2C_ADDR;
 }
 
 i2c_result_t virt_i2c_write(uint8_t addr7, const uint8_t *data, uint16_t len)

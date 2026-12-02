@@ -3,6 +3,16 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.6.1] — 2026-12-02
+
+### Изменено / Changed
+
+- Виртуальные устройства WS2812B/PWM/LTE/NTC теперь занимают **один адрес
+  `0x30`**, а не весь диапазон `0x30..0x60`. `i2cdetect` показывает только
+  `0x30`; остальные адреса снова доступны реальной шине.
+  / Virtual WS2812B/PWM/LTE/NTC device now uses a **single address
+  `0x30`**; other addresses are passed to the real bus again.
+
 ## [0.6.0] — 2026-12-02
 
 ### Изменено / Changed
