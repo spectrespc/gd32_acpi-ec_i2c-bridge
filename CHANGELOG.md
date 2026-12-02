@@ -3,6 +3,25 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.3.1] — 2026-12-02
+
+### Добавлено / Added
+
+- Раздел README и фрагмент `configs/luckfox-kernel-usb-i2c.config` для
+  ядра Luckfox Pico (RV1106, 5.10.160): включение USB host/dual-role,
+  HID/HIDRAW, `hid-cp2112`, `i2c-tiny-usb`, `cdc_acm`.
+  / README section and kernel config fragment for Luckfox Pico
+  (RV1106, 5.10.160): USB host/dual-role, HID/HIDRAW, `hid-cp2112`,
+  `i2c-tiny-usb`, `cdc_acm`.
+
+### Примечания / Notes
+
+- В текущем образе Luckfox (`objs_kernel/.config`) стоит
+  `# CONFIG_USB is not set`, DWC3 собран gadget-only — USB host и,
+  следовательно, CP2112/tiny/CDC не работают без пересборки ядра.
+  / The current Luckfox image has USB host disabled (gadget-only DWC3);
+  CP2112/tiny/CDC require a kernel rebuild.
+
 ## [0.3.0] — 2026-12-02
 
 ### Добавлено / Added

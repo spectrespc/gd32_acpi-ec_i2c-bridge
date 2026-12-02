@@ -236,6 +236,74 @@ transfer status, force read) и служебные feature-отчёты, нео�
 `i2cdetect` без патча ядра. В custom-режиме VID:PID оставлен из плана
 (`04D8:0FC8`).
 
+## Ядро Luckfox Pico (RV1106, Linux 5.10.160)
+
+Проверено по дереву `../luckfox-pico-OKO/sysdrv/source/kernel`.
+Исходники `hid-cp2112.c` и `i2c-tiny-usb.c` в нём есть, но **текущий
+собранный конфиг** (`sysdrv/source/objs_kernel/.config`) не поддерживает
+мост как USB-устройство:
+
+| Опция | Собранный `.config` |
+|-------|---------------------|
+| `CONFIG_USB` | **не задана** (`# CONFIG_USB is not set`) |
+| `CONFIG_USB_DWC3` | `=m`, при этом `CONFIG_USB_DWC3_GADGET=y` |
+| `CONFIG_USB_HID` | отсутствует (зависит от `CONFIG_USB`) |
+| `CONFIG_HIDRAW` | `# CONFIG_HIDRAW is not set` |
+| `CONFIG_HID_CP2112` | отсутствует |
+| `CONFIG_I2C_TINY_USB` | отсутствует |
+| `CONFIG_USB_ACM` | отсутствует |
+
+То есть в текущем образе нет USB host-стека (порт работает только как
+device/gadget: RNDIS, ADB и т.п.), поэтому **CP2112, i2c-tiny-usb и custom
+CDC сейчас работать не будут**. `CONFIG_I2C_CHARDEV=y` и `CONFIG_HID=y`
+есть, но без USB host и HIDRAW этого недостаточно.
+
+Заметьте: `arch/arm/configs/luckfox_rv1106_linux_defconfig` содержит
+`CONFIG_USB=y`, но собранный `.config` отличается — ориентироваться нужно
+на фактический `.config`/`/proc/config.gz`.
+
+### Как включить
+
+Фрагмент [configs/luckfox-kernel-usb-i2c.config](configs/luckfox-kernel-usb-i2c.config)
+включает USB host/dual-role, HID/HIDRAW, `hid-cp2112`, `i2c-tiny-usb` и
+`cdc_acm`:
+
+```sh
+# 1) фрагмент должен лежать в arch/arm/configs/ целевого дерева:
+cp <путь>/configs/luckfox-kernel-usb-i2c.config \
+   luckfox-pico-OKO/sysdrv/source/kernel/arch/arm/configs/
+
+# 2) добавить имя фрагмента к существующему списку в BoardConfig-*.mk:
+export RK_KERNEL_DEFCONFIG_FRAGMENT="rv1106-bt.config luckfox-kernel-usb-i2c.config"
+
+# либо вручную дописать его в defconfig (сборка делает mrproper и
+# заново применяет defconfig + фрагменты):
+cat <путь>/configs/luckfox-kernel-usb-i2c.config \
+    >> luckfox-pico-OKO/sysdrv/source/kernel/arch/arm/configs/luckfox_rv1106_linux_defconfig
+```
+
+После пересборки проверить:
+
+```sh
+zcat /proc/config.gz | grep -E "CONFIG_USB=|HID_CP2112|I2C_TINY_USB|USB_ACM|DWC3"
+modprobe hid-cp2112      # если собрано модулем; иначе драйвер встроен
+i2cdetect -l
+lsusb                    # 10c4:ea90 (CP2112) или 0403:c631 (tiny)
+```
+
+### USB host на плате
+
+В DTS `usbdrd_dwc3` стоит `dr_mode = "otg"` и `extcon = <&u2phy>`.
+Для работы в host-режиме:
+
+- выбрать `CONFIG_USB_DWC3_DUAL_ROLE=y` (или `HOST` в host-only сборке);
+- если OTG не переключается (нет ID/CC), принудительно выставить
+  `dr_mode = "host"` в board-DTS;
+- подать 5 В на подключённое устройство через powered hub — Luckfox Pico
+  обычно не выдаёт VBUS на этот порт;
+- помнить, что в host-режиме USB-gadget (RNDIS/ADB) на этом порту
+  недоступен.
+
 ## Протокол (кратко)
 
 ```
@@ -323,7 +391,9 @@ Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
 custom command `0x09` and the `gd_i2c.py smbus` CLI. A CP2112-compatible HID
 personality (`10c4:ea90`) is available via `gd_i2c.py mode cp2112` and works
-with the stock Linux `hid-cp2112` driver (I2C/SMBus; GPIO is stubbed). Deviations from the
+with the stock Linux `hid-cp2112` driver (I2C/SMBus; GPIO is stubbed).
+Note: the stock Luckfox Pico RV1106 image has USB host disabled; use
+`configs/luckfox-kernel-usb-i2c.config` and rebuild the kernel. Deviations from the
 original plan: the real kernel i2c-tiny-usb protocol is control-transfer
 based (not CDC ASCII), plain DFU block numbering is used, and the I2C master
 polls flags with DWT timeouts instead of using interrupts. See
