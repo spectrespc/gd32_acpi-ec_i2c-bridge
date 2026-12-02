@@ -24,8 +24,10 @@
 #define VIRT_REG_THERM_HI   0x0Bu   /* RO: ADC NTC, старший байт */
 #define VIRT_REG_MODE       0x0Cu   /* WO: mode | 0x80=persist, затем reset */
 #define VIRT_REG_DFU        0x0Du   /* WO: 1 = перезагрузка в DFU */
-#define VIRT_REG_LTE_RST_LINE 0x0Eu /* RO: фактический уровень PB2 (1=idle) */
+#define VIRT_REG_LTE_RST_LINE 0x0Eu /* RO: фактический уровень PB2 (1=reset) */
 #define VIRT_REG_LTE_PWR_LINE 0x0Fu /* RO: фактический уровень PC13 */
+#define VIRT_REG_LTE_PWR_RAW 0x1Cu  /* RW: прямой уровень PC13 (диагностика) */
+#define VIRT_REG_LTE_RST_RAW 0x1Du  /* RW: прямой уровень PB2 (диагностика) */
 #define VIRT_REG_LED_BASE   0x10u   /* RW: 4 x (G,R,B) = 0x10..0x1B */
 #define VIRT_REG_SPAN       0x20u
 

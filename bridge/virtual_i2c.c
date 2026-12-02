@@ -63,6 +63,10 @@ static uint8_t read_reg(uint8_t reg)
         return (uint8_t)(board_io_lte_reset_raw() ? 1u : 0u);
     case VIRT_REG_LTE_PWR_LINE:
         return (uint8_t)(board_io_lte_power_raw() ? 1u : 0u);
+    case VIRT_REG_LTE_PWR_RAW:
+        return (uint8_t)(board_io_lte_power_raw() ? 1u : 0u);
+    case VIRT_REG_LTE_RST_RAW:
+        return (uint8_t)(board_io_lte_reset_raw() ? 1u : 0u);
     default:
         break;
     }
@@ -127,6 +131,12 @@ static void write_reg(uint8_t reg, uint8_t value)
         if (value != 0u) {
             g_dfu_pending = 1u;
         }
+        break;
+    case VIRT_REG_LTE_PWR_RAW:
+        board_io_lte_power_raw_set(value ? 1 : 0);
+        break;
+    case VIRT_REG_LTE_RST_RAW:
+        board_io_lte_reset_raw_set(value ? 1 : 0);
         break;
     default:
         g_regs[reg] = value;

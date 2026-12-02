@@ -3,6 +3,26 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.7.2] — 2026-12-02
+
+### Исправлено / Fixed
+
+- Полярность reset LTE: PB2 активный **высокий** (1 = сброс), в покое 0.
+  Прошивка держала PB2=1, поэтому модем постоянно был в сбросе.
+  / LTE reset polarity fixed: PB2 active high, idle low. Firmware was
+  holding the modem in reset.
+- Импульс сброса увеличен до 200 мс; добавлены диагностические регистры
+  `0x1C/0x1D` прямого управления PC13/PB2.
+  / Reset pulse 200 ms; raw diagnostic registers 0x1C/0x1D.
+- On/off модема: `0x09=1` → PC13=1, PB2=0; `0x09=0` → PB2=1, PC13=0.
+  Модем `1e0e:9001` (SIM7906) появляется/исчезает на USB.
+  / Modem on/off sequencing via PC13/PB2 verified.
+
+### Проверено / Verified
+
+- При PC13=1 и PB2=0 на USB появляется `1e0e:9001` (SIMCom SIM7906).
+  / With PC13=1 and PB2=0 the modem enumerates as 1e0e:9001.
+
 ## [0.7.1] — 2026-12-02
 
 ### Добавлено / Added

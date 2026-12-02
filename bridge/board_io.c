@@ -1,6 +1,6 @@
 /*
  * Служебные GPIO/ADC платы:
- *   PB2  — импульс сброса LTE-модема (RESET_N, активный низкий);
+ *   PB2  — импульс сброса LTE-модема (RESET, активный высокий);
  *   PC13 — включение/выключение питания LTE (активный высокий);
  *   PB1  — аналоговый вход NTC 10k (ADC0, канал 9).
  *
@@ -30,27 +30,31 @@ static uint32_t g_therm_last;
 static void lte_reset_write(int asserted)
 {
     if (asserted) {
-        gpio_bit_reset(LTE_RESET_PORT, LTE_RESET_PIN); /* RESET_N = 0 */
+        gpio_bit_set(LTE_RESET_PORT, LTE_RESET_PIN);   /* RESET = 1 */
     } else {
-        gpio_bit_set(LTE_RESET_PORT, LTE_RESET_PIN);   /* idle = 1 */
+        gpio_bit_reset(LTE_RESET_PORT, LTE_RESET_PIN); /* idle = 0 */
     }
 }
 
 static void lte_power_write(int on)
 {
+    /* Включение: PC13=1 (питание), затем отпустить reset PB2=0.
+     * Выключение: сначала PB2=1 (reset), затем PC13=0. */
+    if (on) {
 #if LTE_POWER_ACTIVE_HIGH
-    if (on) {
         gpio_bit_set(LTE_POWER_PORT, LTE_POWER_PIN);
-    } else {
-        gpio_bit_reset(LTE_POWER_PORT, LTE_POWER_PIN);
-    }
 #else
-    if (on) {
         gpio_bit_reset(LTE_POWER_PORT, LTE_POWER_PIN);
-    } else {
-        gpio_bit_set(LTE_POWER_PORT, LTE_POWER_PIN);
-    }
 #endif
+        gpio_bit_reset(LTE_RESET_PORT, LTE_RESET_PIN);
+    } else {
+        gpio_bit_set(LTE_RESET_PORT, LTE_RESET_PIN);
+#if LTE_POWER_ACTIVE_HIGH
+        gpio_bit_reset(LTE_POWER_PORT, LTE_POWER_PIN);
+#else
+        gpio_bit_set(LTE_POWER_PORT, LTE_POWER_PIN);
+#endif
+    }
 }
 
 static uint16_t therm_read(void)
@@ -74,9 +78,9 @@ void board_io_init(void)
     rcu_periph_clock_enable(RCU_GPIOC);
     rcu_periph_clock_enable(RCU_ADC0);
 
-    /* LTE reset: idle high (не в сбросе). */
+    /* LTE reset: активный высокий; по умолчанию модем удерживается в сбросе. */
     gpio_init(LTE_RESET_PORT, GPIO_MODE_OUT_PP, GPIO_OSPEED_2MHZ, LTE_RESET_PIN);
-    lte_reset_write(0);
+    lte_reset_write(1);
 
     /* LTE power: по умолчанию выключено. */
     gpio_init(LTE_POWER_PORT, GPIO_MODE_OUT_PP, GPIO_OSPEED_2MHZ, LTE_POWER_PIN);
@@ -105,7 +109,12 @@ void board_io_poll(void)
 {
     if ((g_reset_active != 0u) &&
         ((millis() - g_reset_start) >= BOARD_LTE_RESET_MS)) {
-        lte_reset_write(0);
+        /* После импульса отпускаем reset только если питание включено. */
+        if (board_io_lte_power_raw() != 0) {
+            lte_reset_write(0);
+        } else {
+            lte_reset_write(1);
+        }
         g_reset_active = 0u;
     }
 
@@ -129,12 +138,13 @@ void board_io_lte_power(int on)
 
 int board_io_lte_power_get(void)
 {
-    int raw = board_io_lte_power_raw();
+    int pwr = board_io_lte_power_raw();
+    int rst = board_io_lte_reset_raw();
 
 #if LTE_POWER_ACTIVE_HIGH
-    return raw;
+    return ((pwr != 0) && (rst == 0)) ? 1 : 0;
 #else
-    return (raw == 0) ? 1 : 0;
+    return ((pwr == 0) && (rst == 0)) ? 1 : 0;
 #endif
 }
 
@@ -146,6 +156,17 @@ int board_io_lte_power_raw(void)
 int board_io_lte_reset_raw(void)
 {
     return (GPIO_OCTL(LTE_RESET_PORT) & LTE_RESET_PIN) ? 1 : 0;
+}
+
+void board_io_lte_power_raw_set(int level)
+{
+    gpio_bit_write(LTE_POWER_PORT, LTE_POWER_PIN, level ? SET : RESET);
+}
+
+void board_io_lte_reset_raw_set(int level)
+{
+    gpio_bit_write(LTE_RESET_PORT, LTE_RESET_PIN, level ? SET : RESET);
+    g_reset_active = 0u;
 }
 
 uint16_t board_io_therm_raw(void)

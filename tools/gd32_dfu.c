@@ -305,6 +305,17 @@ static int trigger_dfu(void)
             close(fd);
             continue;
         }
+        /* Проверяем, что на 0x30 действительно наш контроллер (ID 0x57),
+         * а не другой CP2112-адаптер на хосте. */
+        {
+            unsigned char reg = 0x00u;
+            unsigned char id = 0x00u;
+            if ((write(fd, &reg, 1) != 1) || (read(fd, &id, 1) != 1) ||
+                (id != 0x57u)) {
+                close(fd);
+                continue;
+            }
+        }
         if (write(fd, cmd, sizeof(cmd)) == (ssize_t)sizeof(cmd)) {
             close(fd);
             return 0;
