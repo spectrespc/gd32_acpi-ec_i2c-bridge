@@ -341,9 +341,13 @@ python3 tools/gd_i2c.py mode cp2112
 modprobe hid-cp2112
 dmesg | tail          # "Part Number: 0x0C Device Version: 0x02"
 i2cdetect -l          # CP2112 SMBus Bridge on hidrawN
-i2cdetect -y N
-i2cget -y N 0x50 0x00
+i2cdetect -y -r N     # CP2112 не умеет SMBus Quick: -y без -r пропускает часть адресов
+i2cget -y N 0x30 0x00
 ```
+
+`i2cdetect -y` в auto-режиме использует SMBus Quick Write для большинства
+адресов; CP2112 его не поддерживает, поэтому такие адреса пропускаются.
+Полный перебор — `i2cdetect -y -r N` (SMBus Read Byte).
 
 Реализованы SMBus/I2C-транзакции CP2112 (read, write, write-read,
 transfer status, force read) и служебные feature-отчёты, необходимые
