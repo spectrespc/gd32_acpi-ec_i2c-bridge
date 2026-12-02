@@ -1,0 +1,257 @@
+"""Проверки протокола gd_i2c на mock-устройстве (без железа).
+
+MockFirmware повторяет логику bridge/protocol.c: кадры A5/5A, статусы,
+PEC, I2C-модель (регистровый указатель на устройство).
+"""
+
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import gd_i2c  # noqa: E402
+
+
+class MockFirmware:
+    def __init__(self):
+        self.mode = 0
+        self.speed_hz = 100000
+        self.rx = bytearray()
+        self.need = 0
+        self.events = []
+        # 0x50/0x20 — нормальные устройства; 0x52 — отдаёт неверный PEC.
+        self.mem = {
+            0x20: bytearray(256),
+            0x50: bytearray(256),
+            0x52: bytearray(256),
+        }
+        self.ptr = {addr: 0 for addr in self.mem}
+
+    # --- транспорт ---
+
+    def feed(self, data: bytes, out: bytearray) -> None:
+        self.rx.extend(data)
+        while True:
+            if self.need == 0:
+                if len(self.rx) < 2:
+                    return
+                if self.rx[0] != 0xA5:
+                    del self.rx[0]
+                    continue
+                self.need = self.rx[1]
+                if self.need == 0:
+                    del self.rx[0:2]
+                    continue
+                del self.rx[0:2]
+            if len(self.rx) < self.need:
+                return
+            frame = bytes(self.rx[:self.need])
+            del self.rx[:self.need]
+            self.need = 0
+            out.extend(self.handle(frame))
+
+    # --- протокол ---
+
+    @staticmethod
+    def frame(status, payload=b""):
+        return bytes([0x5A, 1 + len(payload), status]) + payload
+
+    def handle(self, frame: bytes) -> bytes:
+        cmd = frame[0]
+        pl = frame[1:]
+        if cmd == gd_i2c.CMD_INFO:
+            if pl:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            khz = self.speed_hz // 1000
+            payload = bytes([0, 1, 0, 0, 1, 0, self.mode,
+                             khz & 0xFF, (khz >> 8) & 0xFF])
+            return self.frame(0, payload)
+        if cmd == gd_i2c.CMD_SET_SPEED:
+            if len(pl) != 1 or pl[0] > 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.speed_hz = 400000 if pl[0] else 100000
+            return self.frame(0)
+        if cmd == gd_i2c.CMD_WRITE:
+            return self.do_write(pl)
+        if cmd == gd_i2c.CMD_READ:
+            return self.do_read(pl)
+        if cmd == gd_i2c.CMD_WRITE_READ:
+            return self.do_write_read(pl)
+        if cmd == gd_i2c.CMD_REBOOT_DFU:
+            if len(pl) != 4 or struct.unpack("<I", pl)[0] != gd_i2c.BOOT_MAGIC:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.events.append("boot")
+            return self.frame(0)
+        if cmd == gd_i2c.CMD_MODE:
+            if len(pl) != 2 or pl[0] > 1 or pl[1] > 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.events.append(("mode", pl[0], pl[1]))
+            return self.frame(0)
+        if cmd == gd_i2c.CMD_HOLD_DFU:
+            if len(pl) != 1 or pl[0] > 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.events.append(("hold", pl[0]))
+            return self.frame(0)
+        return self.frame(gd_i2c.STATUS_PARAM)
+
+    def _pec(self, addr, data, read):
+        header = bytes([(addr << 1) | (1 if read else 0)])
+        return gd_i2c.crc8(header + data)
+
+    def do_write(self, pl):
+        if len(pl) < 3:
+            return self.frame(gd_i2c.STATUS_PARAM)
+        addr, dlen = pl[0], pl[1]
+        if len(pl) != dlen + 3 or addr not in self.mem:
+            return self.frame(gd_i2c.STATUS_NACK)
+        data = pl[2:2 + dlen]
+        flags = pl[2 + dlen]
+        # PEC добавляет сама прошивка на шину; до slave доходит data + PEC.
+        if flags & gd_i2c.FLAG_PEC:
+            _ = self._pec(addr, data, read=False)
+        if data:
+            self.ptr[addr] = data[0]
+            for byte in data[1:]:
+                self.mem[addr][self.ptr[addr]] = byte
+                self.ptr[addr] = (self.ptr[addr] + 1) & 0xFF
+        return self.frame(0)
+
+    def do_read(self, pl):
+        if len(pl) != 3:
+            return self.frame(gd_i2c.STATUS_PARAM)
+        addr, dlen, flags = pl
+        if addr not in self.mem:
+            return self.frame(gd_i2c.STATUS_NACK)
+        start = self.ptr[addr]
+        data = bytes(self.mem[addr][start:start + dlen])
+        if len(data) < dlen:
+            data += bytes(dlen - len(data))
+        self.ptr[addr] = (start + dlen) & 0xFF
+        # Прошивка проверяет PEC и отдаёт только полезные данные.
+        return self.frame(0, data)
+
+    def do_write_read(self, pl):
+        if len(pl) < 4:
+            return self.frame(gd_i2c.STATUS_PARAM)
+        addr, wlen = pl[0], pl[1]
+        if len(pl) < wlen + 4:
+            return self.frame(gd_i2c.STATUS_PARAM)
+        wdata = pl[2:2 + wlen]
+        rlen, flags = pl[2 + wlen], pl[3 + wlen]
+        if addr not in self.mem:
+            return self.frame(gd_i2c.STATUS_NACK)
+        if flags & gd_i2c.FLAG_PEC:
+            _ = self._pec(addr, wdata, read=False)
+        if wdata:
+            self.ptr[addr] = wdata[0]
+        start = self.ptr[addr]
+        data = bytes(self.mem[addr][start:start + rlen])
+        data += bytes(rlen - len(data))
+        # Прошивка проверяет PEC и отдаёт только полезные данные.
+        return self.frame(0, data)
+
+
+class MockTransport:
+    def __init__(self):
+        self.fw = MockFirmware()
+        self.out = bytearray()
+        self.closed = False
+
+    def write(self, data):
+        self.fw.feed(data, self.out)
+
+    def read(self, n):
+        take = min(n, len(self.out))
+        data = bytes(self.out[:take])
+        del self.out[:take]
+        return data
+
+    def close(self):
+        self.closed = True
+
+
+class ProtocolTest(unittest.TestCase):
+    def setUp(self):
+        self.transport = MockTransport()
+        self.dev = gd_i2c.Device(self.transport, timeout=0.05)
+
+    def test_crc8_vectors(self):
+        self.assertEqual(gd_i2c.crc8(b""), 0x00)
+        self.assertEqual(gd_i2c.crc8(b"123456789"), 0xF4)
+        self.assertEqual(gd_i2c.crc8(b"\x50\x00"), gd_i2c.crc8(bytes([0x50, 0x00])))
+
+    def test_parse_bytes(self):
+        self.assertEqual(gd_i2c.parse_bytes("00 ff 10"), b"\x00\xff\x10")
+        self.assertEqual(gd_i2c.parse_bytes("00ff10"), b"\x00\xff\x10")
+        self.assertEqual(gd_i2c.parse_bytes("00,ff,10"), b"\x00\xff\x10")
+        with self.assertRaises(ValueError):
+            gd_i2c.parse_bytes("0g")
+
+    def test_info(self):
+        info = self.dev.info()
+        self.assertEqual(info["fw"], "0.1.0")
+        self.assertEqual(info["bl"], "0.1.0")
+        self.assertEqual(info["mode"], "custom")
+        self.assertEqual(info["speed_khz"], 100)
+
+    def test_write_then_read(self):
+        self.dev.write(0x50, b"\x00\x12\x34")
+        self.assertEqual(self.dev.write_read(0x50, b"\x00", 2), b"\x12\x34")
+
+    def test_read_pointer_advance(self):
+        self.dev.write(0x50, b"\x00\x12\x34")
+        self.dev.write(0x50, b"\x00")
+        self.assertEqual(self.dev.read(0x50, 2), b"\x12\x34")
+
+    def test_write_read(self):
+        self.dev.write(0x50, b"\x00\xaa\xbb\xcc")
+        self.assertEqual(self.dev.write_read(0x50, b"\x01", 2), b"\xbb\xcc")
+
+    def test_scan(self):
+        self.assertEqual(self.dev.scan(0x08, 0x77), [0x20, 0x50, 0x52])
+
+    def test_nack_on_missing_device(self):
+        with self.assertRaises(gd_i2c.DeviceNack) as ctx:
+            self.dev.read(0x33, 1)
+        self.assertEqual(ctx.exception.status, gd_i2c.STATUS_NACK)
+
+    def test_set_speed(self):
+        self.dev.set_speed(400)
+        self.assertEqual(self.dev.info()["speed_khz"], 400)
+        self.dev.set_speed(100)
+        self.assertEqual(self.dev.info()["speed_khz"], 100)
+
+    def test_mode_and_boot(self):
+        self.dev.set_mode("tiny", persist=True)
+        self.dev.reboot_dfu()
+        self.assertIn(("mode", 1, 1), self.transport.fw.events)
+        self.assertIn("boot", self.transport.fw.events)
+
+    def test_hold(self):
+        self.dev.hold_dfu(True)
+        self.dev.hold_dfu(False)
+        self.assertEqual(self.transport.fw.events, [("hold", 1), ("hold", 0)])
+
+    def test_pec_write_read_ok(self):
+        self.dev.write(0x50, b"\x00\x55", pec=True)
+        self.assertEqual(self.dev.write_read(0x50, b"\x00", 1, pec=True), b"\x55")
+
+    def test_resync_skips_garbage(self):
+        self.transport.out.extend(b"\x00\xff\x5a\x00")
+        info = self.dev.info()
+        self.assertEqual(info["fw"], "0.1.0")
+
+    def test_param_error(self):
+        with self.assertRaises(gd_i2c.DeviceNack) as ctx:
+            self.dev.request(gd_i2c.CMD_SET_SPEED, b"\x05")
+        self.assertEqual(ctx.exception.status, gd_i2c.STATUS_PARAM)
+
+    def test_speed_validation(self):
+        with self.assertRaises(ValueError):
+            self.dev.set_speed(200)
+
+
+if __name__ == "__main__":
+    unittest.main()

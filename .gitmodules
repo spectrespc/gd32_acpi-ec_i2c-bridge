@@ -1,0 +1,3 @@
+[submodule "lib/GD32Firmware"]
+	path = lib/GD32Firmware
+	url = https://github.com/CommunityGD32Cores/GD32Firmware.git

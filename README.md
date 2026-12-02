@@ -1,0 +1,270 @@
+# GD32E103C8T6: USB DFU bootloader + USB↔I2C мост
+
+Прошивка для GD32E103C8T6 (Cortex-M4F, 120 МГц, 64 КиБ flash, 20 КиБ SRAM):
+собственный USB DFU-загрузчик и приложение-мост USB↔I2C с двумя режимами
+совместимости. Рассчитана на отладку/прошивку через SWD (ST-Link/DAPLink) и
+штатный `dfu-util`.
+
+## Аппаратная часть
+
+| Сигнал | Пин | Примечание |
+|--------|-----|------------|
+| USB DM | PA11 | AF push-pull, внутренний pull-up DP управляется USBFS |
+| USB DP | PA12 | AF push-pull |
+| I2C1 SCL | PB10 | AF open-drain, **нужны внешние подтяжки** |
+| I2C1 SDA | PB11 | AF open-drain, **нужны внешние подтяжки** |
+| HXTAL | OSC_IN/OSC_OUT | 8 МГц (иначе поправить `HXTAL_VALUE` в Makefile) |
+
+В режиме AF open-drain внутренние pull-up чипа недоступны, поэтому подтяжки
+шины I2C обязательны (обычно 4.7 кОм к 3.3 В). Внешний квартал 8 МГц
+используется для PLL: SYSCLK 120 МГц, APB1 60 МГц, USB 48 МГц (PLL/2.5).
+
+## Архитектура
+
+```
+                    +---------------------------+
+   USB host ------> |  Bootloader (16 КиБ)      |
+   (DFU 1.1)        |  0x08000000..0x08003FFF   |
+                    |  USB DFU, flash app only  |
+                    +------------+--------------+
+                                 | jump (SP/Reset_Handler)
+                    +------------v--------------+
+   USB host ------> |  Bridge app (47 КиБ)      |
+   CDC ACM /        |  0x08004000..0x0800FBFF   |
+   i2c-tiny-usb     |   I2C1 master PB10/PB11   |
+                    +---------------------------+
+                                 |
+                    +------------v--------------+
+                    | settings (1 КиБ)          |
+                    | 0x0800FC00..0x0800FFFF    |
+                    +---------------------------+
+```
+
+Раскладка flash (страница 1 КиБ):
+
+| Область | Адрес | Размер |
+|---------|-------|--------|
+| Bootloader | `0x08000000` | 16 КиБ |
+| Приложение | `0x08004000` | 47 КиБ |
+| Настройки | `0x0800FC00` | 1 КиБ |
+
+Слот `0x20004FF0..0x20004FFF` (16 байт в конце SRAM) не занимается линкером
+и переживает программный сброс:
+
+- `0x20004FF0 = 0x44465531` (`BOOT_MAGIC`) — приложение просит DFU;
+- `0x20004FF0 = 0x4D4F4431` (`MODE_MAGIC`), `0x20004FF4 = mode` — приложение
+  просит загрузчик передать новый режим моста.
+
+### Логика входа в DFU
+
+Загрузчик остаётся в DFU, если:
+
+1. в слоте стоит `BOOT_MAGIC` (команда `gd_i2c.py boot`);
+2. таблица векторов приложения невалидна (SP/Reset_Handler вне диапазонов);
+3. в `settings_t` установлен `hold_in_dfu`.
+
+Иначе после включения USB даётся окно **3 с**: если хост прислал хотя бы один
+DFU-запрос (`dfu-util -l`/`-D`), загрузчик остаётся в DFU, иначе прыгает в
+приложение. При `MODE_MAGIC` окно пропускается — переключение режима
+происходит сразу.
+
+После успешного манифеста загрузчик снимает `hold_in_dfu`, очищает магию и
+перезагружается; валидное приложение стартует само.
+
+## Сборка
+
+Зависимости: `arm-none-eabi-gcc` (newlib), `make`, `python3`.
+SDK подключён сабмодулем:
+
+```sh
+git submodule update --init --recursive
+```
+
+```sh
+make            # bootloader + bridge
+make size       # размеры
+make clean
+```
+
+Артефакты:
+
+```
+build/bootloader/bootloader.{elf,bin,hex}
+build/bridge/bridge.{elf,bin,hex}
+```
+
+Сборка идёт с `-Wall -Wextra -Werror`; для загрузчика проверяется бюджет
+16 КиБ (предупреждение при превышении). Текущие размеры: BL ≈ 9.8 КиБ,
+app ≈ 12.6 КиБ flash / ≈ 3.3 КиБ RAM.
+
+## Первая прошивка (SWD)
+
+1. Подключить ST-Link/DAPLink: SWDIO, SWCLK, GND, 3.3 В (и NRST по желанию).
+2. Собрать: `make`.
+3. Прошить загрузчик:
+
+```sh
+openocd -f configs/openocd-stlink.cfg \
+    -c "program build/bootloader/bootloader.elf verify reset exit"
+```
+
+Для DAPLink: `-f configs/openocd-cmsisdap.cfg`.
+
+4. Проверить: `dfu-util -l` должен показать `28e9:0004` (GD32E103 DFU BL).
+5. Прошить приложение:
+
+```sh
+dfu-util -a 0 -D build/bridge/bridge.bin
+```
+
+6. Переподключить USB: устройство должно появиться как CDC ACM
+   (`ls /dev/ttyACM*`). Если приложение не запускается — см. раздел
+   «Восстановление».
+
+## Работа с мостом
+
+Установить pyserial:
+
+```sh
+pip install pyserial
+```
+
+```sh
+python3 tools/gd_i2c.py info
+python3 tools/gd_i2c.py scan
+python3 tools/gd_i2c.py read 0x50 4
+python3 tools/gd_i2c.py write 0x50 00 aa bb
+python3 tools/gd_i2c.py wread 0x50 00 2      # записать 0x00, прочитать 2 байта
+python3 tools/gd_i2c.py speed 400
+python3 tools/gd_i2c.py boot                  # перезагрузка в DFU
+```
+
+`--port` выбирает порт (по умолчанию первый `/dev/ttyACM*`).
+`read/write/wread --pec` включает SMBus PEC.
+
+Полные таблицы кадров — в [docs/usb-protocols.md](docs/usb-protocols.md).
+
+### Режим i2c-tiny-usb
+
+```sh
+python3 tools/gd_i2c.py mode tiny              # до перезагрузки
+python3 tools/gd_i2c.py mode tiny --persist    # записать в settings
+```
+
+После перезагрузки устройство выходит как `0403:c631`, ядро загружает
+`i2c-tiny-usb`:
+
+```sh
+modprobe i2c-tiny-usb
+i2cdetect -l
+i2cdetect -y 1
+i2cget -y 1 0x50 0x00
+```
+
+Скорость в этом режиме фиксирована 100 кГц (как в эталонной прошивке
+Till Harbaum); `CMD_SET_DELAY` принимается и игнорируется.
+
+**Важно:** `--persist` для tiny не имеет обратного пути через USB (CDC в этом
+режиме отсутствует). Возврат:
+
+- без `--persist` — достаточно отключить/подключить питание;
+- с `--persist` — стереть страницу настроек/перепрошить через SWD
+  (`openocd ... -c "flash erase_sector 0 63 63 exit"` или полная прошивка).
+
+### Совместимость с ядром: отличие от первоначального плана
+
+План предполагал CDC + ASCII-протокол `w`/`r` и VID:PID `04D8:0FC8`. Проверка
+по `drivers/i2c/busses/i2c-tiny-usb.c` (linux master) показала, что драйвер:
+
+- работает через **vendor control requests** (`CMD_ECHO/GET_FUNC/SET_DELAY/
+  GET_STATUS/I2C_IO`), а не через CDC;
+- привязан к VID:PID `0403:C631` и `1C40:0534`;
+- не использует строку `I2C-TINY-USB`.
+
+Поэтому compat-режим реализован как отдельная USB-личность с реальным
+протоколом драйвера. Это единственный способ получить `/dev/i2c-N` и
+`i2cdetect` без патча ядра. В custom-режиме VID:PID оставлен из плана
+(`04D8:0FC8`).
+
+## Протокол (кратко)
+
+```
+REQ : A5 <len> <cmd> [payload]
+RESP: 5A <len> <status> [payload]
+```
+
+`len` — число байт после поля длины. Статусы: `00` OK, `01` NACK,
+`02` TIMEOUT, `03` ARB_LOST, `04` PARAM, `05` BUSY.
+Таймаут I2C-транзакции — 100 мс, после него выдаётся STOP.
+
+## Надёжность и восстановление
+
+- Загрузчик **никогда** не пишет в собственные 16 КиБ и в страницу настроек:
+  DFU-адреса вне `0x08004000..0x0800FBFF` отклоняются.
+- Стирание страниц приложения ленивое: страница стирается при первой записи
+  в неё, поэтому прерванная прошивка не портит загрузчик.
+- «Окирпичивание» приложения не блокирует DFU: невалидная таблица векторов
+  удерживает загрузчик в DFU.
+- Аппаратное восстановление: ROM ISP GD32E103 по USART0 (BOOT0 = 1) —
+  минимальная прошивка загрузчика/приложения.
+- `hold_in_dfu` автоматически снимается после успешной DFU-прошивки.
+
+## Проверка на железе (чеклист)
+
+Автоматически в этом окружении проверяются только сборка и хостовые тесты;
+перечисленное ниже требует платы:
+
+- [ ] `openocd ... program bootloader.elf verify reset exit` — без ошибок;
+- [ ] `dfu-util -l` видит `28e9:0004`, строка `GD32E103 DFU BL`;
+- [ ] `dfu-util -a 0 -D build/bridge/bridge.bin` завершается `Done!`;
+- [ ] после переподключения появляется `/dev/ttyACM*` (`04d8:0fc8`);
+- [ ] `gd_i2c.py info` возвращает `0.1.0`, режим `custom`, 100 кГц;
+- [ ] `scan` находит подключённое устройство, `read`/`write`/`wread` работают;
+- [ ] `speed 400` меняет скорость (проверить осциллографом/логическим анализатором);
+- [ ] `boot` переводит в DFU, повторная прошивка проходит;
+- [ ] `mode tiny` → `i2cdetect -y N` показывает устройства;
+- [ ] power-cycle возвращает custom после one-shot `mode tiny`;
+- [ ] прерывание питания во время DFU не ломает загрузчик.
+
+## Известные ограничения и риски
+
+- **Подтяжки I2C** обязательны: в AF open-drain внутренние pull-up недоступны.
+- **I2C реализован на опросе флагов с таймаутами DWT**, а не на прерываниях
+  `I2C1_EV/ER`. Clock stretching при этом обрабатывается корректно (мастер
+  ждёт освобождения SCL), а опрос исключает взаимные блокировки USB ISR и
+  I2C-состояния, которое невозможно проверить без стенда. Это осознанное
+  отличие от плана.
+- DFU-нумерация блоков адаптирована под plain `dfu-util` (блоки с 0), а не
+  под DfuSe (блок 0 — команда). `bcdDFUVersion = 0x0110`, поэтому `dfu-util`
+  не включает DfuSe-режим. `-s`/DfuSe-адреса не поддерживаются.
+- Режим tiny с `--persist` требует SWD для возврата (см. выше).
+- `cppcheck` в окружении отсутствует; `make lint` сообщает об этом.
+- Хостовые тесты используют stdlib `unittest` (pytest в окружении не
+  установлен): `make test`.
+
+## Структура репозитория
+
+```
+Makefile, VERSION, README.md, CHANGELOG.md
+lib/GD32Firmware/          сабмодуль CommunityGD32Cores (зафиксирован SHA)
+ldscripts/                 gd32e103_bl.ld, gd32e103_app.ld
+common/                    clock, time, fmc, settings, magic, startup, USB glue
+bootloader/                main, flash_if, dfu_core (vendored, изменён)
+bridge/                    main, cdc_acm_core (vendored), usb_tiny, i2c_engine, protocol
+tools/                     gd_i2c.py, tests/test_protocol.py
+configs/                   OpenOCD ST-Link / CMSIS-DAP
+docs/usb-protocols.md      таблицы протоколов
+```
+
+## English summary
+
+GD32E103C8T6 firmware with a custom USB DFU 1.1 bootloader (plain DFU,
+`28e9:0004`) and a CDC-ACM USB↔I2C bridge (`04d8:0fc8`) plus an
+i2c-tiny-usb-compatible vendor personality (`0403:c631`, stock Linux driver).
+Build with `make`, flash the bootloader over SWD/OpenOCD, then use
+`dfu-util -a 0 -D build/bridge/bridge.bin`. Host CLI: `tools/gd_i2c.py`.
+Tests: `make test` (stdlib unittest, mock device). Deviations from the
+original plan: the real kernel i2c-tiny-usb protocol is control-transfer
+based (not CDC ASCII), plain DFU block numbering is used, and the I2C master
+polls flags with DWT timeouts instead of using interrupts. See
+`docs/usb-protocols.md` and `CHANGELOG.md`.
