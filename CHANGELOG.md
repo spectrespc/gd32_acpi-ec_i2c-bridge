@@ -3,6 +3,36 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.2.0] — 2026-12-02
+
+### Добавлено / Added
+
+- SMBus 2.0 master-транзакции: Quick Command, Send/Receive Byte,
+  Write/Read Byte, Write/Read Word, Block Write/Read, Process Call,
+  Block Process Call; блок до 32 байт.
+  / SMBus 2.0 master transactions: Quick, Send/Receive Byte, Write/Read
+  Byte, Write/Read Word, Block Write/Read, Process Call, Block Process Call.
+- Команда custom-протокола `0x09 SMBUS` (`addr`, `type`, `flags`,
+  type-specific payload).
+  / Custom protocol command `0x09 SMBUS`.
+- SMBus PEC (CRC-8 0x07) с непрерывным расчётом по обеим фазам транзакции,
+  включая адресные байты, count и данные.
+  / Continuous SMBus PEC across both phases, address bytes, count and data.
+- Расширение I2C-движка: чтение после записи, продолжение чтения
+  (block read без повторного START), управление ACK последнего байта.
+  / I2C engine: read-after-write, continued reads for block read, last-byte
+  ACK control.
+- CLI: `gd_i2c.py smbus quick|send-byte|receive-byte|write-byte|read-byte|
+  write-word|read-word|block-write|block-read|process-call|
+  block-process-call [--pec]`.
+- Тесты mock расширены до 25 (SMBus-транзакции, PEC, границы блока).
+  / Mock tests extended to 25 cases.
+
+### Изменено / Changed
+
+- VERSION 0.2.0; app flash ≈ 14.3 КиБ.
+  / VERSION 0.2.0; app flash ≈ 14.3 KiB.
+
 ## [0.1.0] — 2026-12-02
 
 ### Добавлено / Added

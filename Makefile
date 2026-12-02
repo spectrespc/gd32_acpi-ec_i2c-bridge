@@ -98,6 +98,7 @@ APP_SRC := \
 	bridge/cdc_acm_core.c \
 	bridge/usb_tiny.c \
 	bridge/i2c_engine.c \
+	bridge/smbus.c \
 	bridge/protocol.c
 
 BL_OBJS  := $(patsubst %.c,$(BUILD)/bl/%.o,$(patsubst %.S,$(BUILD)/bl/%.o,$(BL_SRC)))

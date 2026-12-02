@@ -21,6 +21,7 @@
 #define CMD_REBOOT_DFU   0x06u
 #define CMD_MODE         0x07u
 #define CMD_HOLD_DFU     0x08u
+#define CMD_SMBUS        0x09u
 
 #define PROTO_MAX_FRAME  255u
 

@@ -94,8 +94,8 @@ build/bridge/bridge.{elf,bin,hex}
 ```
 
 Сборка идёт с `-Wall -Wextra -Werror`; для загрузчика проверяется бюджет
-16 КиБ (предупреждение при превышении). Текущие размеры: BL ≈ 9.8 КиБ,
-app ≈ 12.6 КиБ flash / ≈ 3.3 КиБ RAM.
+16 КиБ (предупреждение при превышении). Текущие размеры: BL ≈ 9.9 КиБ,
+app ≈ 14.3 КиБ flash / ≈ 3.3 КиБ RAM.
 
 ## Первая прошивка (SWD)
 
@@ -139,6 +139,21 @@ python3 tools/gd_i2c.py speed 400
 python3 tools/gd_i2c.py boot                  # перезагрузка в DFU
 ```
 
+SMBus-транзакции (PEC — флаг `--pec`):
+
+```sh
+python3 tools/gd_i2c.py smbus quick 0x50
+python3 tools/gd_i2c.py smbus send-byte 0x50 0x42
+python3 tools/gd_i2c.py smbus receive-byte 0x50
+python3 tools/gd_i2c.py smbus write-byte 0x50 0x10 0xab
+python3 tools/gd_i2c.py smbus read-byte 0x50 0x10
+python3 tools/gd_i2c.py smbus write-word 0x50 0x20 0x1234
+python3 tools/gd_i2c.py smbus read-word 0x50 0x20
+python3 tools/gd_i2c.py smbus block-write 0x50 0x30 "01 02 03"
+python3 tools/gd_i2c.py smbus block-read 0x50 0x30
+python3 tools/gd_i2c.py smbus --pec read-byte 0x50 0x10
+```
+
 `--port` выбирает порт (по умолчанию первый `/dev/ttyACM*`).
 `read/write/wread --pec` включает SMBus PEC.
 
@@ -163,6 +178,9 @@ i2cget -y 1 0x50 0x00
 
 Скорость в этом режиме фиксирована 100 кГц (как в эталонной прошивке
 Till Harbaum); `CMD_SET_DELAY` принимается и игнорируется.
+
+SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_SMBUS_EMUL`):
+`i2cget/i2cset` с SMBus-операциями работают через те же `/dev/i2c-N`.
 
 **Важно:** `--persist` для tiny не имеет обратного пути через USB (CDC в этом
 режиме отсутствует). Возврат:
@@ -196,6 +214,9 @@ RESP: 5A <len> <status> [payload]
 `len` — число байт после поля длины. Статусы: `00` OK, `01` NACK,
 `02` TIMEOUT, `03` ARB_LOST, `04` PARAM, `05` BUSY.
 Таймаут I2C-транзакции — 100 мс, после него выдаётся STOP.
+Команда `0x09` SMBUS выполняет Quick/Send/Receive/Byte/Word/Block/
+Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
+подробности — в `docs/usb-protocols.md`.
 
 ## Надёжность и восстановление
 
@@ -263,7 +284,8 @@ GD32E103C8T6 firmware with a custom USB DFU 1.1 bootloader (plain DFU,
 i2c-tiny-usb-compatible vendor personality (`0403:c631`, stock Linux driver).
 Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 `dfu-util -a 0 -D build/bridge/bridge.bin`. Host CLI: `tools/gd_i2c.py`.
-Tests: `make test` (stdlib unittest, mock device). Deviations from the
+Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
+custom command `0x09` and the `gd_i2c.py smbus` CLI. Deviations from the
 original plan: the real kernel i2c-tiny-usb protocol is control-transfer
 based (not CDC ASCII), plain DFU block numbering is used, and the I2C master
 polls flags with DWT timeouts instead of using interrupts. See

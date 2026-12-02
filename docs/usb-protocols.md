@@ -42,6 +42,7 @@ RESP: 5A <len:u8> <status:u8> [payload...]
 | 0x06 | REBOOT_DFU | `magic:u32 LE` = `0x44465531` | — |
 | 0x07 | MODE | `mode:u8` (0=custom, 1=tiny), `persist:u8` | — |
 | 0x08 | HOLD_DFU | `value:u8` (0/1) | — |
+| 0x09 | SMBUS | `addr:u8`, `type:u8`, `flags:u8`, `[req...]` | `data[]` |
 
 `addr` — 7-битный адрес (0x00..0x7F).
 
@@ -60,6 +61,39 @@ PEC считается по байту `addr<<1` (для чтения `addr<<1 |
 `REBOOT_DFU` и `MODE` отвечают OK, затем устройство перезагружается
 через ~30 мс. `MODE` без `persist` действует до потери питания:
 достаточно переподключить USB, чтобы вернуться в custom.
+
+### SMBus (CMD 0x09)
+
+`type` — тип транзакции SMBus 2.0, `flags` — бит 0 = PEC.
+`req` зависит от типа:
+
+| type | Имя | REQ payload | RESP payload |
+|------|-----|-------------|--------------|
+| 0 | Quick Command | — | — |
+| 1 | Send Byte | `value:u8` | — |
+| 2 | Receive Byte | — | `value:u8` |
+| 3 | Write Byte | `cmd:u8`, `value:u8` | — |
+| 4 | Read Byte | `cmd:u8` | `value:u8` |
+| 5 | Write Word | `cmd:u8`, `value:u16 LE` | — |
+| 6 | Read Word | `cmd:u8` | `value:u16 LE` |
+| 7 | Block Write | `cmd:u8`, `count:u8`, `data[count]` | — |
+| 8 | Block Read | `cmd:u8` | `data[count]` |
+| 9 | Process Call | `cmd:u8`, `value:u16 LE` | `value:u16 LE` |
+| 10 | Block Process Call | `cmd:u8`, `count:u8`, `data[count]` | `data[count]` |
+
+Ограничения: 7-битный адрес, блок не более 32 байт (SMBus spec).
+
+PEC (CRC-8, полином 0x07) для SMBus считается **непрерывно по всей
+транзакции**, включая адресные байты и обе фазы:
+
+- read byte/word: `addr<<1`, `cmd`, `addr<<1|1`, данные;
+- block read: `addr<<1`, `cmd`, `addr<<1|1`, `count`, данные;
+- process call: `addr<<1`, `cmd`, `w0`, `w1`, `addr<<1|1`, `r0`, `r1`;
+- block process call: `addr<<1`, `cmd`, `count`, `wdata...`,
+  `addr<<1|1`, `rcount`, `rdata...`.
+
+PEC-байт добавляется устройством при записи и проверяется при чтении;
+при несовпадении возвращается статус NACK. Quick Command PEC не имеет.
 
 ## DFU (загрузчик)
 

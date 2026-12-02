@@ -152,7 +152,7 @@ static i2c_result_t write_data(const uint8_t *data, uint16_t len)
     return I2C_RES_OK;
 }
 
-static i2c_result_t read_data(uint8_t *data, uint16_t len)
+static i2c_result_t read_data(uint8_t *data, uint16_t len, int ack_last)
 {
     uint16_t i;
     uint32_t start = time_cycles();
@@ -162,7 +162,7 @@ static i2c_result_t read_data(uint8_t *data, uint16_t len)
     }
 
     for (i = 0U; i < len; i++) {
-        if (i == (uint16_t)(len - 1u)) {
+        if (!ack_last && (i == (uint16_t)(len - 1u))) {
             i2c_ack_config(I2C_PERIPH, I2C_ACK_DISABLE);
         }
         while (!i2c_flag_get(I2C_PERIPH, I2C_FLAG_RBNE)) {
@@ -231,7 +231,7 @@ i2c_result_t i2c_segment_read(uint8_t addr7, uint8_t *data,
         res = send_address(addr7, 1);
     }
     if (res == I2C_RES_OK) {
-        res = read_data(data, len);
+        res = read_data(data, len, 0);
     }
     if (stop || (res != I2C_RES_OK)) {
         bus_stop();
@@ -258,15 +258,59 @@ i2c_result_t i2c_write_read(uint8_t addr7, const uint8_t *w, uint16_t wlen,
         res = send_address(addr7, 1);
     }
     if (res == I2C_RES_OK) {
-        res = read_data(r, rlen);
+        res = read_data(r, rlen, 0);
     }
     bus_stop();
     return res;
 }
 
-uint8_t i2c_crc8(const uint8_t *data, uint32_t len)
+i2c_result_t i2c_read_after_write(uint8_t addr7, uint8_t *buf, uint16_t len,
+                                  int stop, int ack_last)
 {
-    uint8_t crc = 0u;
+    i2c_result_t res;
+
+    res = bus_start();
+    if (res == I2C_RES_OK) {
+        res = send_address(addr7, 1);
+    }
+    if (res == I2C_RES_OK) {
+        res = read_data(buf, len, ack_last);
+    }
+    if (stop || (res != I2C_RES_OK)) {
+        bus_stop();
+    } else if (ack_last) {
+        i2c_ack_config(I2C_PERIPH, I2C_ACK_ENABLE);
+    }
+    return res;
+}
+
+i2c_result_t i2c_read_continue(uint8_t *buf, uint16_t len, int stop,
+                               int ack_last)
+{
+    i2c_result_t res;
+
+    if (!g_bus_held) {
+        return I2C_RES_BUS_ERROR;
+    }
+
+    res = read_data(buf, len, ack_last);
+    if (stop || (res != I2C_RES_OK)) {
+        bus_stop();
+    } else if (ack_last) {
+        i2c_ack_config(I2C_PERIPH, I2C_ACK_ENABLE);
+    }
+    return res;
+}
+
+void i2c_bus_release(void)
+{
+    if (g_bus_held) {
+        bus_stop();
+    }
+}
+
+uint8_t i2c_crc8_update(uint8_t crc, const uint8_t *data, uint32_t len)
+{
     uint32_t i;
     uint8_t bit;
 
@@ -281,4 +325,8 @@ uint8_t i2c_crc8(const uint8_t *data, uint32_t len)
         }
     }
     return crc;
+}
+uint8_t i2c_crc8(const uint8_t *data, uint32_t len)
+{
+    return i2c_crc8_update(0u, data, len);
 }

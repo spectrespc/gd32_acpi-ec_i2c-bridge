@@ -26,8 +26,10 @@ class MockFirmware:
             0x20: bytearray(256),
             0x50: bytearray(256),
             0x52: bytearray(256),
+            0x54: bytearray(256),  # отдаёт NACK при PEC (эмуляция ошибки)
         }
         self.ptr = {addr: 0 for addr in self.mem}
+        self.block = {}
 
     # --- транспорт ---
 
@@ -94,6 +96,8 @@ class MockFirmware:
                 return self.frame(gd_i2c.STATUS_PARAM)
             self.events.append(("hold", pl[0]))
             return self.frame(0)
+        if cmd == gd_i2c.CMD_SMBUS:
+            return self.do_smbus(pl)
         return self.frame(gd_i2c.STATUS_PARAM)
 
     def _pec(self, addr, data, read):
@@ -131,6 +135,71 @@ class MockFirmware:
         self.ptr[addr] = (start + dlen) & 0xFF
         # Прошивка проверяет PEC и отдаёт только полезные данные.
         return self.frame(0, data)
+
+    def do_smbus(self, pl):
+        if len(pl) < 3:
+            return self.frame(gd_i2c.STATUS_PARAM)
+        addr, stype, flags = pl[0], pl[1], pl[2]
+        req = pl[3:]
+        pec = bool(flags & 1)
+        if addr not in self.mem:
+            return self.frame(gd_i2c.STATUS_NACK)
+        if addr == 0x54 and pec:
+            return self.frame(gd_i2c.STATUS_NACK)
+
+        if stype == gd_i2c.SMBUS_QUICK:
+            if req:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            return self.frame(0)
+        if stype == gd_i2c.SMBUS_SEND_BYTE:
+            if len(req) != 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.mem[addr][0] = req[0]
+            self.ptr[addr] = 0
+            return self.frame(0)
+        if stype == gd_i2c.SMBUS_RECEIVE_BYTE:
+            if req:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            return self.frame(0, bytes([self.mem[addr][self.ptr[addr]]]))
+        if stype == gd_i2c.SMBUS_WRITE_BYTE:
+            if len(req) != 2:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.mem[addr][req[0]] = req[1]
+            return self.frame(0)
+        if stype == gd_i2c.SMBUS_READ_BYTE:
+            if len(req) != 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            return self.frame(0, bytes([self.mem[addr][req[0]]]))
+        if stype == gd_i2c.SMBUS_WRITE_WORD:
+            if len(req) != 3:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.mem[addr][req[0]] = req[1]
+            self.mem[addr][req[0] + 1] = req[2]
+            return self.frame(0)
+        if stype == gd_i2c.SMBUS_READ_WORD:
+            if len(req) != 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            return self.frame(0, bytes([self.mem[addr][req[0]],
+                                        self.mem[addr][req[0] + 1]]))
+        if stype == gd_i2c.SMBUS_BLOCK_WRITE:
+            if len(req) < 2 or req[1] != len(req) - 2 or req[1] > 32:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            self.block[addr] = bytes(req[2:])
+            return self.frame(0)
+        if stype == gd_i2c.SMBUS_BLOCK_READ:
+            if len(req) != 1:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            data = self.block.get(addr, b"\x11\x22\x33")
+            return self.frame(0, data[:32])
+        if stype == gd_i2c.SMBUS_PROCESS_CALL:
+            if len(req) != 3:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            return self.frame(0, bytes(req[1:3]))
+        if stype == gd_i2c.SMBUS_BLOCK_PROCESS_CALL:
+            if len(req) < 2 or req[1] != len(req) - 2 or req[1] > 32:
+                return self.frame(gd_i2c.STATUS_PARAM)
+            return self.frame(0, bytes(req[2:]))
+        return self.frame(gd_i2c.STATUS_PARAM)
 
     def do_write_read(self, pl):
         if len(pl) < 4:
@@ -210,7 +279,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(self.dev.write_read(0x50, b"\x01", 2), b"\xbb\xcc")
 
     def test_scan(self):
-        self.assertEqual(self.dev.scan(0x08, 0x77), [0x20, 0x50, 0x52])
+        self.assertEqual(self.dev.scan(0x08, 0x77), [0x20, 0x50, 0x52, 0x54])
 
     def test_nack_on_missing_device(self):
         with self.assertRaises(gd_i2c.DeviceNack) as ctx:
@@ -242,6 +311,50 @@ class ProtocolTest(unittest.TestCase):
         self.transport.out.extend(b"\x00\xff\x5a\x00")
         info = self.dev.info()
         self.assertEqual(info["fw"], "0.1.0")
+
+    def test_smbus_quick(self):
+        self.dev.smbus_quick(0x50)
+
+    def test_smbus_send_receive_byte(self):
+        self.dev.smbus_send_byte(0x50, 0x42)
+        self.assertEqual(self.dev.smbus_receive_byte(0x50), 0x42)
+
+    def test_smbus_byte_read_write(self):
+        self.dev.smbus_write_byte(0x50, 0x10, 0xAB)
+        self.assertEqual(self.dev.smbus_read_byte(0x50, 0x10), 0xAB)
+
+    def test_smbus_word_read_write(self):
+        self.dev.smbus_write_word(0x50, 0x20, 0x1234)
+        self.assertEqual(self.dev.smbus_read_word(0x50, 0x20), 0x1234)
+
+    def test_smbus_block_read_write(self):
+        self.dev.smbus_block_write(0x50, 0x30, b"\x01\x02\x03\x04")
+        self.assertEqual(self.dev.smbus_block_read(0x50, 0x30),
+                         b"\x01\x02\x03\x04")
+
+    def test_smbus_process_call(self):
+        self.assertEqual(self.dev.smbus_process_call(0x50, 0x40, 0xCAFE), 0xCAFE)
+
+    def test_smbus_block_process_call(self):
+        self.assertEqual(
+            self.dev.smbus_block_process_call(0x50, 0x41, b"\xde\xad"),
+            b"\xde\xad")
+
+    def test_smbus_pec_ok(self):
+        self.dev.smbus_write_byte(0x50, 0x11, 0x5A, pec=True)
+        self.assertEqual(self.dev.smbus_read_byte(0x50, 0x11, pec=True), 0x5A)
+        self.dev.smbus_block_write(0x50, 0x31, b"\xaa\xbb", pec=True)
+        self.assertEqual(self.dev.smbus_block_read(0x50, 0x31, pec=True),
+                         b"\xaa\xbb")
+
+    def test_smbus_pec_error(self):
+        with self.assertRaises(gd_i2c.DeviceNack):
+            self.dev.smbus_read_byte(0x54, 0x00, pec=True)
+        self.assertEqual(self.dev.smbus_read_byte(0x54, 0x00), 0x00)
+
+    def test_smbus_block_too_long(self):
+        with self.assertRaises(ValueError):
+            self.dev.smbus_block_write(0x50, 0x00, bytes(33))
 
     def test_param_error(self):
         with self.assertRaises(gd_i2c.DeviceNack) as ctx:

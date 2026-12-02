@@ -4,6 +4,7 @@
 
 #include "i2c_engine.h"
 #include "magic.h"
+#include "smbus.h"
 #include "version.h"
 
 enum {
@@ -266,6 +267,24 @@ static uint32_t handle_frame(protocol_t *p, const uint8_t *frame, uint16_t len,
         }
         p->hold_dfu = pl[0];
         p->hold_changed = 1u;
+        break;
+    }
+
+    case CMD_SMBUS: {
+        uint16_t smb_len = 0u;
+        i2c_result_t r;
+
+        if ((plen < 3u) || (pl[0] >= 0x80u) || ((pl[2] & ~0x01u) != 0u) ||
+            (pl[1] >= (uint8_t)SMBUS_TYPE_MAX)) {
+            status = PROTO_PARAM;
+            break;
+        }
+        r = smbus_xfer(pl[0], pl[1], &pl[3], (uint16_t)(plen - 3u),
+                       resp, &smb_len, (pl[2] & 0x01u) != 0u);
+        status = status_from_i2c(r);
+        if ((status == PROTO_OK) && (smb_len <= sizeof(resp))) {
+            rlen = smb_len;
+        }
         break;
     }
 

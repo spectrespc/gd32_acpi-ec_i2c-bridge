@@ -41,6 +41,21 @@ CMD_WRITE_READ = 0x05
 CMD_REBOOT_DFU = 0x06
 CMD_MODE = 0x07
 CMD_HOLD_DFU = 0x08
+CMD_SMBUS = 0x09
+
+SMBUS_QUICK = 0
+SMBUS_SEND_BYTE = 1
+SMBUS_RECEIVE_BYTE = 2
+SMBUS_WRITE_BYTE = 3
+SMBUS_READ_BYTE = 4
+SMBUS_WRITE_WORD = 5
+SMBUS_READ_WORD = 6
+SMBUS_BLOCK_WRITE = 7
+SMBUS_BLOCK_READ = 8
+SMBUS_PROCESS_CALL = 9
+SMBUS_BLOCK_PROCESS_CALL = 10
+
+SMBUS_BLOCK_MAX = 32
 
 BOOT_MAGIC = 0x44465531
 MODES = {"custom": 0, "tiny": 1}
@@ -63,9 +78,9 @@ class DeviceNack(ProtocolError):
         super().__init__(f"status {status:#04x} ({STATUS_NAMES.get(status, '?')})")
 
 
-def crc8(data: bytes) -> int:
-    """SMBus PEC: CRC-8, полином 0x07, начальное значение 0."""
-    crc = 0
+def crc8(data: bytes, seed: int = 0) -> int:
+    """SMBus PEC: CRC-8, полином 0x07; seed позволяет продолжить расчёт."""
+    crc = seed
     for byte in data:
         crc ^= byte
         for _ in range(8):
@@ -203,6 +218,64 @@ class Device:
     def hold_dfu(self, value: bool) -> None:
         self.request(CMD_HOLD_DFU, bytes([1 if value else 0]))
 
+    # --- SMBus ---
+
+    def smbus(self, addr: int, stype: int, payload: bytes = b"",
+              pec: bool = False) -> bytes:
+        _, data = self.request(
+            CMD_SMBUS, bytes([addr, stype, 1 if pec else 0]) + payload)
+        return data
+
+    def smbus_quick(self, addr: int, pec: bool = False) -> None:
+        self.smbus(addr, SMBUS_QUICK, b"", pec)
+
+    def smbus_send_byte(self, addr: int, value: int, pec: bool = False) -> None:
+        self.smbus(addr, SMBUS_SEND_BYTE, bytes([value & 0xFF]), pec)
+
+    def smbus_receive_byte(self, addr: int, pec: bool = False) -> int:
+        return self.smbus(addr, SMBUS_RECEIVE_BYTE, b"", pec)[0]
+
+    def smbus_write_byte(self, addr: int, cmd: int, value: int,
+                         pec: bool = False) -> None:
+        self.smbus(addr, SMBUS_WRITE_BYTE,
+                   bytes([cmd & 0xFF, value & 0xFF]), pec)
+
+    def smbus_read_byte(self, addr: int, cmd: int, pec: bool = False) -> int:
+        return self.smbus(addr, SMBUS_READ_BYTE, bytes([cmd & 0xFF]), pec)[0]
+
+    def smbus_write_word(self, addr: int, cmd: int, value: int,
+                         pec: bool = False) -> None:
+        self.smbus(addr, SMBUS_WRITE_WORD,
+                   bytes([cmd & 0xFF, value & 0xFF, (value >> 8) & 0xFF]), pec)
+
+    def smbus_read_word(self, addr: int, cmd: int, pec: bool = False) -> int:
+        data = self.smbus(addr, SMBUS_READ_WORD, bytes([cmd & 0xFF]), pec)
+        return data[0] | (data[1] << 8)
+
+    def smbus_block_write(self, addr: int, cmd: int, data: bytes,
+                          pec: bool = False) -> None:
+        if len(data) > SMBUS_BLOCK_MAX:
+            raise ValueError("SMBus block не более 32 байт")
+        self.smbus(addr, SMBUS_BLOCK_WRITE,
+                   bytes([cmd & 0xFF, len(data)]) + data, pec)
+
+    def smbus_block_read(self, addr: int, cmd: int, pec: bool = False) -> bytes:
+        return self.smbus(addr, SMBUS_BLOCK_READ, bytes([cmd & 0xFF]), pec)
+
+    def smbus_process_call(self, addr: int, cmd: int, value: int,
+                           pec: bool = False) -> int:
+        data = self.smbus(
+            addr, SMBUS_PROCESS_CALL,
+            bytes([cmd & 0xFF, value & 0xFF, (value >> 8) & 0xFF]), pec)
+        return data[0] | (data[1] << 8)
+
+    def smbus_block_process_call(self, addr: int, cmd: int, data: bytes,
+                                 pec: bool = False) -> bytes:
+        if len(data) > SMBUS_BLOCK_MAX:
+            raise ValueError("SMBus block не более 32 байт")
+        return self.smbus(addr, SMBUS_BLOCK_PROCESS_CALL,
+                          bytes([cmd & 0xFF, len(data)]) + data, pec)
+
 
 def open_serial(port: str | None, baud: int = 115200):
     try:
@@ -290,6 +363,78 @@ def cmd_hold(dev: Device, args) -> int:
     return 0
 
 
+def _arg_byte(text: str) -> int:
+    value = int(text, 0)
+    if not 0 <= value <= 0xFF:
+        raise ValueError(f"байт вне диапазона: {text}")
+    return value
+
+
+def _arg_word(text: str) -> int:
+    value = int(text, 0)
+    if not 0 <= value <= 0xFFFF:
+        raise ValueError(f"слово вне диапазона: {text}")
+    return value
+
+
+def cmd_smbus(dev: Device, args) -> int:
+    addr = args.addr
+    rest = args.rest
+    pec = args.pec
+
+    def need(count):
+        if len(rest) != count:
+            raise ValueError(
+                f"{args.action}: ожидается {count} аргумент(ов), получено {len(rest)}")
+
+    if args.action == "quick":
+        need(0)
+        dev.smbus_quick(addr, pec)
+        print("OK")
+    elif args.action == "send-byte":
+        need(1)
+        dev.smbus_send_byte(addr, _arg_byte(rest[0]), pec)
+        print("OK")
+    elif args.action == "receive-byte":
+        need(0)
+        print(f"0x{dev.smbus_receive_byte(addr, pec):02x}")
+    elif args.action == "write-byte":
+        need(2)
+        dev.smbus_write_byte(addr, _arg_byte(rest[0]), _arg_byte(rest[1]), pec)
+        print("OK")
+    elif args.action == "read-byte":
+        need(1)
+        print(f"0x{dev.smbus_read_byte(addr, _arg_byte(rest[0]), pec):02x}")
+    elif args.action == "write-word":
+        need(2)
+        dev.smbus_write_word(addr, _arg_byte(rest[0]), _arg_word(rest[1]), pec)
+        print("OK")
+    elif args.action == "read-word":
+        need(1)
+        print(f"0x{dev.smbus_read_word(addr, _arg_byte(rest[0]), pec):04x}")
+    elif args.action == "block-write":
+        need(2)
+        data = parse_bytes(rest[1])
+        dev.smbus_block_write(addr, _arg_byte(rest[0]), data, pec)
+        print(f"OK ({len(data)} байт)")
+    elif args.action == "block-read":
+        need(1)
+        print(_hex(dev.smbus_block_read(addr, _arg_byte(rest[0]), pec)))
+    elif args.action == "process-call":
+        need(2)
+        value = dev.smbus_process_call(addr, _arg_byte(rest[0]),
+                                       _arg_word(rest[1]), pec)
+        print(f"0x{value:04x}")
+    elif args.action == "block-process-call":
+        need(2)
+        data = parse_bytes(rest[1])
+        print(_hex(dev.smbus_block_process_call(addr, _arg_byte(rest[0]),
+                                                data, pec)))
+    else:
+        raise ValueError(f"неизвестная SMBus-операция: {args.action}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="GD32E103 USB<->I2C bridge CLI")
     parser.add_argument("--port", help="последовательный порт (/dev/ttyACM*)")
@@ -338,6 +483,21 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("hold", help="флаг hold_in_dfu в настройках")
     p.add_argument("state", choices=("on", "off"))
     p.set_defaults(func=cmd_hold)
+
+    p = sub.add_parser(
+        "smbus",
+        help="SMBus-транзакция: quick|send-byte|receive-byte|write-byte|"
+             "read-byte|write-word|read-word|block-write|block-read|"
+             "process-call|block-process-call")
+    p.add_argument("--pec", action="store_true", help="SMBus PEC (CRC-8)")
+    p.add_argument("action", choices=(
+        "quick", "send-byte", "receive-byte", "write-byte", "read-byte",
+        "write-word", "read-word", "block-write", "block-read",
+        "process-call", "block-process-call"))
+    p.add_argument("addr", type=lambda x: int(x, 0), help="7-битный адрес")
+    p.add_argument("rest", nargs="*",
+                   help="cmd/value/data; например: read-word 0x50 0x00")
+    p.set_defaults(func=cmd_smbus)
 
     return parser
 
