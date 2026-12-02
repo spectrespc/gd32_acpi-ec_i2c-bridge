@@ -250,7 +250,7 @@ static uint32_t handle_frame(protocol_t *p, const uint8_t *frame, uint16_t len,
     }
 
     case CMD_MODE: {
-        if ((plen != 2u) || (pl[0] > BRIDGE_MODE_TINY) || (pl[1] > 1u)) {
+        if ((plen != 2u) || (pl[0] > BRIDGE_MODE_CP2112) || (pl[1] > 1u)) {
             status = PROTO_PARAM;
             break;
         }

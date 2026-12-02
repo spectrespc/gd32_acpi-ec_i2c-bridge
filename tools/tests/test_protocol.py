@@ -87,7 +87,7 @@ class MockFirmware:
             self.events.append("boot")
             return self.frame(0)
         if cmd == gd_i2c.CMD_MODE:
-            if len(pl) != 2 or pl[0] > 1 or pl[1] > 1:
+            if len(pl) != 2 or pl[0] > 2 or pl[1] > 1:
                 return self.frame(gd_i2c.STATUS_PARAM)
             self.events.append(("mode", pl[0], pl[1]))
             return self.frame(0)
@@ -294,8 +294,10 @@ class ProtocolTest(unittest.TestCase):
 
     def test_mode_and_boot(self):
         self.dev.set_mode("tiny", persist=True)
+        self.dev.set_mode("cp2112")
         self.dev.reboot_dfu()
         self.assertIn(("mode", 1, 1), self.transport.fw.events)
+        self.assertIn(("mode", 2, 0), self.transport.fw.events)
         self.assertIn("boot", self.transport.fw.events)
 
     def test_hold(self):

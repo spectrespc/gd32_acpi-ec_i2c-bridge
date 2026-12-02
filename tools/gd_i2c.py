@@ -58,8 +58,8 @@ SMBUS_BLOCK_PROCESS_CALL = 10
 SMBUS_BLOCK_MAX = 32
 
 BOOT_MAGIC = 0x44465531
-MODES = {"custom": 0, "tiny": 1}
-MODE_NAMES = {0: "custom", 1: "tiny"}
+MODES = {"custom": 0, "tiny": 1, "cp2112": 2}
+MODE_NAMES = {0: "custom", 1: "tiny", 2: "cp2112"}
 
 FLAG_PEC = 0x01
 FLAG_NOSTOP = 0x02
@@ -347,6 +347,9 @@ def cmd_mode(dev: Device, args) -> int:
     if args.mode == "tiny":
         print("ядро: modprobe i2c-tiny-usb; затем i2cdetect -l и i2cdetect -y N")
         print("возврат без persistence: переподключить USB (питание)")
+    elif args.mode == "cp2112":
+        print("ядро: modprobe hid-cp2112; устройство 10c4:ea90, затем i2cdetect -l / -y N")
+        print("возврат без persistence: переподключить USB (питание)")
     return 0
 
 
@@ -473,7 +476,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_speed)
 
     p = sub.add_parser("mode", help="переключить режим моста")
-    p.add_argument("mode", choices=("tiny", "custom"))
+    p.add_argument("mode", choices=("tiny", "cp2112", "custom"))
     p.add_argument("--persist", action="store_true")
     p.set_defaults(func=cmd_mode)
 

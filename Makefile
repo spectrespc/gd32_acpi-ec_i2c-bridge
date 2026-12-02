@@ -43,6 +43,7 @@ INCLUDES := \
 	-I$(USB)/device/core/Include \
 	-I$(USB)/ustd/common \
 	-I$(USB)/ustd/class/cdc \
+	-I$(USB)/ustd/class/hid \
 	-I$(USB)/device/class/cdc/Include \
 	-I$(USB)/device/class/dfu/Include
 
@@ -110,6 +111,7 @@ APP_SRC := \
 	bridge/main.c \
 	bridge/cdc_acm_core.c \
 	bridge/usb_tiny.c \
+	bridge/usb_cp2112.c \
 	bridge/i2c_engine.c \
 	bridge/smbus.c \
 	bridge/protocol.c

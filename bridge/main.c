@@ -4,7 +4,8 @@
  * Режимы:
  *   custom — CDC ACM, двоичный протокол (по умолчанию);
  *   tiny   — отдельная USB-личность i2c-tiny-usb (vendor control requests),
- *            совместимая с ядровым драйвером drivers/i2c/busses/i2c-tiny-usb.c.
+ *            совместимая с ядровым драйвером drivers/i2c/busses/i2c-tiny-usb.c;
+ *   cp2112 — HID-личность 10C4:EA90 для драйвера drivers/hid/hid-cp2112.c.
  *
  * Режим tiny включается командой MODE (RAM-слот магии + reset) или
  * persistently через settings_t.default_mode.
@@ -21,6 +22,7 @@
 #include "protocol.h"
 #include "settings.h"
 #include "time.h"
+#include "usb_cp2112.h"
 #include "usb_tiny.h"
 #include "usbfs-glue.h"
 
@@ -46,6 +48,8 @@ static void usb_bringup(uint8_t mode)
 
     if (mode == BRIDGE_MODE_TINY) {
         usbd_init(&usb_bridge_dev, USB_CORE_ENUM_FS, &tiny_desc, &tiny_class);
+    } else if (mode == BRIDGE_MODE_CP2112) {
+        usbd_init(&usb_bridge_dev, USB_CORE_ENUM_FS, &cp2112_desc, &cp2112_class);
     } else {
         usbd_init(&usb_bridge_dev, USB_CORE_ENUM_FS, &cdc_desc, &cdc_class);
     }
@@ -183,7 +187,7 @@ int main(void)
     slot = magic_get();
     if (slot == MODE_MAGIC) {
         mode = (uint8_t)magic_get_mode();
-        if (mode > BRIDGE_MODE_TINY) {
+        if (mode > BRIDGE_MODE_CP2112) {
             mode = BRIDGE_MODE_CUSTOM;
         }
         one_shot_mode = 1u;
@@ -202,9 +206,10 @@ int main(void)
 
     usb_bringup(mode);
 
-    if (mode == BRIDGE_MODE_TINY) {
+    if ((mode == BRIDGE_MODE_TINY) || (mode == BRIDGE_MODE_CP2112)) {
         for (;;) {
-            /* Всё обслуживается control-запросами в USB ISR. */
+            /* Tiny обслуживается control-запросами, CP2112 — interrupt
+             * endpoints; всё выполняется в USB ISR. */
         }
     }
 

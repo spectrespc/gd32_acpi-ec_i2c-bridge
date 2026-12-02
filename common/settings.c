@@ -44,7 +44,7 @@ void settings_load(settings_t *s)
 
     if ((s->magic != SETTINGS_MAGIC) ||
         (s->crc8 != crc8((const uint8_t *)s, offsetof(settings_t, crc8))) ||
-        (s->default_mode > BRIDGE_MODE_TINY) ||
+        (s->default_mode > BRIDGE_MODE_CP2112) ||
         (s->speed_code > 1u)) {
         settings_defaults(s);
     }

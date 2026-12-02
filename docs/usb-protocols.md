@@ -1,10 +1,11 @@
 # Протоколы USB
 
-Устройство имеет две USB-личности:
+Устройство имеет USB-личности:
 
 1. **Загрузчик** — DFU 1.1, VID:PID `28E9:0004`, plain DFU (не DfuSe).
-2. **Мост** — CDC ACM, VID:PID `04D8:0FC8`, плюс отдельный режим
-   i2c-tiny-usb (vendor control, VID:PID `0403:C631`).
+2. **Мост** — CDC ACM, VID:PID `04D8:0FC8`.
+3. **i2c-tiny-usb** — vendor control, VID:PID `0403:C631`.
+4. **CP2112** — HID, VID:PID `10C4:EA90` (см. ниже).
 
 ## Custom-протокол (CDC ACM)
 
@@ -94,6 +95,37 @@ PEC (CRC-8, полином 0x07) для SMBus считается **непрер�
 
 PEC-байт добавляется устройством при записи и проверяется при чтении;
 при несовпадении возвращается статус NACK. Quick Command PEC не имеет.
+
+## CP2112 (HID)
+
+Эмуляция Silicon Labs CP2112 для ядрового драйвера
+`drivers/hid/hid-cp2112.c`: HID-интерфейс, interrupt IN `0x81` /
+OUT `0x01` по 64 байта, отчёты с report ID.
+
+| Отчёт | Направление | Назначение |
+|-------|-------------|------------|
+| 0x02 | Feature | GPIO config (заглушка) |
+| 0x03 | Feature | GPIO get (заглушка) |
+| 0x04 | Feature | GPIO set (заглушка) |
+| 0x05 | Feature | версия: `05 0C 02` |
+| 0x06 | Feature | SMBus config: clock BE32 и таймауты |
+| 0x10 | Output | read request: addr<<1, len BE16 |
+| 0x11 | Output | write-read: addr<<1, rlen BE16, wlen, data |
+| 0x12 | Output | force read: len BE16 |
+| 0x13 | Input | read response: `13 00 len data...` |
+| 0x14 | Output | write: addr<<1, len, data |
+| 0x15 | Output | transfer status request |
+| 0x16 | Input | status: `16 status0 status1 retries BE16 len BE16` |
+| 0x17 | Output | cancel |
+| 0x20 | Feature | lock byte (заглушка) |
+| 0x21 | Feature | USB config (заглушка) |
+| 0x22..0x24 | Feature | строки PROM (заглушки) |
+
+Последовательность: `0x10/0x11/0x14` → опрос `0x15` до
+`status0=COMPLETE` → для чтения `0x12` → ответ `0x13` (блоками до
+61 байта). Скорость I2C берётся из SET feature `0x06` (clock speed).
+
+Ограничения: блок чтения до 256 байт, GPIO/строки/OTP — заглушки.
 
 ## DFU (загрузчик)
 

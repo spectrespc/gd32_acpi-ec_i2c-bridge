@@ -32,6 +32,7 @@
 /* Значения режима моста (settings_t.default_mode / MODE-команда). */
 #define BRIDGE_MODE_CUSTOM    0u
 #define BRIDGE_MODE_TINY      1u
+#define BRIDGE_MODE_CP2112    2u
 
 static inline volatile uint32_t *magic_slot(void)
 {

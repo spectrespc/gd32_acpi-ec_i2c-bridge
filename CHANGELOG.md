@@ -3,6 +3,32 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.3.0] — 2026-12-02
+
+### Добавлено / Added
+
+- Режим **CP2112-совместимого HID-моста** (`10C4:EA90`) для штатного
+  драйвера Linux `hid-cp2112`: interrupt IN/OUT, отчёты 0x10–0x17,
+  feature-отчёты 0x02–0x06/0x20–0x24, HID report descriptor.
+  / **CP2112-compatible HID bridge** (`10C4:EA90`) for the stock Linux
+  `hid-cp2112` driver.
+- SMBus/I2C через CP2112: read request, write, write-read, transfer status,
+  force read (блоками до 61 байта), настройка скорости через feature 0x06.
+  / CP2112 SMBus/I2C: read, write, write-read, status, force read, clock
+  config.
+- Режим `cp2112` в CLI (`gd_i2c.py mode cp2112`) и в `settings_t`.
+  / `cp2112` mode in the CLI and settings.
+- Статический тест HID report descriptor (`tools/tests/test_cp2112_desc.py`),
+  всего 28 тестов.
+  / Static HID report descriptor test; 28 tests total.
+
+### Ограничения / Limitations
+
+- GPIO, строки PROM и OTP CP2112 — заглушки (реальные GPIO не эмулируются).
+  / CP2112 GPIO, PROM strings and OTP are stubs.
+- Возврат из `cp2112 --persist` — только через SWD/перепрошивку.
+  / Returning from persistent cp2112 mode requires SWD/reflash.
+
 ## [0.2.1] — 2026-12-02
 
 ### Изменено / Changed

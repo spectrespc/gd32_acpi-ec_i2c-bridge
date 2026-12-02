@@ -35,8 +35,8 @@ SYSCLK 120 МГц, APB1 60 МГц, USB = PLL/2.5 = 48 МГц.
                                  | jump (SP/Reset_Handler)
                     +------------v--------------+
    USB host ------> |  Bridge app (47 КиБ)      |
-   CDC ACM /        |  0x08004000..0x0800FBFF   |
-   i2c-tiny-usb     |   I2C1 master PB10/PB11   |
+   CDC / tiny /     |  0x08004000..0x0800FBFF   |
+   CP2112 HID       |   I2C1 master PB10/PB11   |
                     +---------------------------+
                                  |
                     +------------v--------------+
@@ -170,6 +170,7 @@ python3 tools/gd_i2c.py smbus --pec read-byte 0x50 0x10
 ```sh
 python3 tools/gd_i2c.py mode tiny              # до перезагрузки
 python3 tools/gd_i2c.py mode tiny --persist    # записать в settings
+python3 tools/gd_i2c.py mode cp2112            # режим CP2112
 ```
 
 После перезагрузки устройство выходит как `0403:c631`, ядро загружает
@@ -194,6 +195,31 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 - без `--persist` — достаточно отключить/подключить питание;
 - с `--persist` — стереть страницу настроек/перепрошить через SWD
   (`openocd ... -c "flash erase_sector 0 63 63 exit"` или полная прошивка).
+
+### Режим CP2112
+
+```sh
+python3 tools/gd_i2c.py mode cp2112
+```
+
+После перезагрузки устройство выходит как `10c4:ea90` (HID), ядро
+загружает `hid-cp2112`:
+
+```sh
+modprobe hid-cp2112
+dmesg | tail          # "Part Number: 0x0C Device Version: 0x02"
+i2cdetect -l          # CP2112 SMBus Bridge on hidrawN
+i2cdetect -y N
+i2cget -y N 0x50 0x00
+```
+
+Реализованы SMBus/I2C-транзакции CP2112 (read, write, write-read,
+transfer status, force read) и служебные feature-отчёты, необходимые
+драйверу. GPIO-пины, строки PROM и OTP — заглушки: реальные GPIO не
+эмулируются. Скорость задаётся драйвером через feature report `0x06`.
+
+Возврат в custom: one-shot режим — переподключить питание; `--persist`
+требует SWD/перепрошивки (как и tiny).
 
 ### Совместимость с ядром: отличие от первоначального плана
 
@@ -250,6 +276,8 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - [ ] `speed 400` меняет скорость (проверить осциллографом/логическим анализатором);
 - [ ] `boot` переводит в DFU, повторная прошивка проходит;
 - [ ] `mode tiny` → `i2cdetect -y N` показывает устройства;
+- [ ] `mode cp2112` → `lsusb` показывает `10c4:ea90`, загружен `hid-cp2112`;
+- [ ] в `dmesg` версия CP2112 `0x02`, `i2cdetect -y N` видит шину;
 - [ ] power-cycle возвращает custom после one-shot `mode tiny`;
 - [ ] прерывание питания во время DFU не ломает загрузчик.
 
@@ -264,7 +292,9 @@ Process Call и Block Process Call с опциональным PEC (CRC-8 0x07),
 - DFU-нумерация блоков адаптирована под plain `dfu-util` (блоки с 0), а не
   под DfuSe (блок 0 — команда). `bcdDFUVersion = 0x0110`, поэтому `dfu-util`
   не включает DfuSe-режим. `-s`/DfuSe-адреса не поддерживаются.
-- Режим tiny с `--persist` требует SWD для возврата (см. выше).
+- Режимы tiny/cp2112 с `--persist` требуют SWD для возврата (см. выше).
+- CP2112-режим эмулирует SMBus/I2C и минимум служебных отчётов; GPIO,
+  строки PROM и OTP — заглушки.
 - `cppcheck` в окружении отсутствует; `make lint` сообщает об этом.
 - Хостовые тесты используют stdlib `unittest` (pytest в окружении не
   установлен): `make test`.
@@ -277,7 +307,7 @@ lib/GD32Firmware/          сабмодуль CommunityGD32Cores (зафикси
 ldscripts/                 gd32e103_bl.ld, gd32e103_app.ld
 common/                    clock, time, fmc, settings, magic, startup, USB glue
 bootloader/                main, flash_if, dfu_core (vendored, изменён)
-bridge/                    main, cdc_acm_core (vendored), usb_tiny, i2c_engine, protocol
+bridge/                    main, cdc_acm_core (vendored), usb_tiny, usb_cp2112, i2c_engine, protocol, smbus
 tools/                     gd_i2c.py, tests/test_protocol.py
 configs/                   OpenOCD ST-Link / CMSIS-DAP
 docs/usb-protocols.md      таблицы протоколов
@@ -291,7 +321,9 @@ i2c-tiny-usb-compatible vendor personality (`0403:c631`, stock Linux driver).
 Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 `dfu-util -a 0 -D build/bridge/bridge.bin`. Host CLI: `tools/gd_i2c.py`.
 Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
-custom command `0x09` and the `gd_i2c.py smbus` CLI. Deviations from the
+custom command `0x09` and the `gd_i2c.py smbus` CLI. A CP2112-compatible HID
+personality (`10c4:ea90`) is available via `gd_i2c.py mode cp2112` and works
+with the stock Linux `hid-cp2112` driver (I2C/SMBus; GPIO is stubbed). Deviations from the
 original plan: the real kernel i2c-tiny-usb protocol is control-transfer
 based (not CDC ASCII), plain DFU block numbering is used, and the I2C master
 polls flags with DWT timeouts instead of using interrupts. See
