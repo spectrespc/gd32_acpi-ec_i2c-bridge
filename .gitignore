@@ -11,3 +11,4 @@ __pycache__/
 .pytest_cache/
 # локальный архив старой прошивки (не коммитить)
 ST_Cam_soft.7z
+FW.7z
