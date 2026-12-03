@@ -3,6 +3,21 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.7.3] — 2026-12-02
+
+### Добавлено / Added
+
+- PWM подсветки продублирован на **PB3 / TIMER1_CH1** (partial remap 01,
+  JTAG отключён, SWD сохранён). По архиву `ST_Cam_soft` (STM32G030)
+  PB3/TIM1_CH2 — это яркость LED, а PA6/PA7 — вентиляторы.
+  / Backlight PWM also on PB3/TIMER1_CH1 (partial remap; SWD kept).
+
+### Примечания / Notes
+
+- В старом архиве нет WS2812/RGB: PA6/PA7 — fan1/fan2, PB1 — blink,
+  PB3 — LED brightness. Для RGB на PA7 нужна проверка разводки.
+  / Old archive has no WS2812; PA6/PA7 are fans, PB3 is LED brightness.
+
 ## [0.7.2] — 2026-12-02
 
 ### Исправлено / Fixed
