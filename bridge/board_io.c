@@ -15,6 +15,8 @@
 #define LTE_RESET_PIN       GPIO_PIN_2
 #define LTE_POWER_PORT      GPIOC
 #define LTE_POWER_PIN       GPIO_PIN_13
+#define AP5_PORT            GPIOB
+#define AP5_PIN             GPIO_PIN_12
 
 #define LTE_POWER_ACTIVE_HIGH 1
 
@@ -86,6 +88,10 @@ void board_io_init(void)
     gpio_init(LTE_POWER_PORT, GPIO_MODE_OUT_PP, GPIO_OSPEED_2MHZ, LTE_POWER_PIN);
     lte_power_write(0);
 
+    /* AP5 = PB12: питание 5 В адаптера (по старой прошивке). */
+    gpio_init(AP5_PORT, GPIO_MODE_OUT_PP, GPIO_OSPEED_2MHZ, AP5_PIN);
+    gpio_bit_set(AP5_PORT, AP5_PIN);
+
     /* NTC: аналоговый вход. */
     gpio_init(GPIOB, GPIO_MODE_AIN, GPIO_OSPEED_2MHZ, GPIO_PIN_1);
 
@@ -134,6 +140,20 @@ void board_io_lte_reset(void)
 void board_io_lte_power(int on)
 {
     lte_power_write(on);
+}
+
+void board_io_ap5(int on)
+{
+    if (on) {
+        gpio_bit_set(AP5_PORT, AP5_PIN);
+    } else {
+        gpio_bit_reset(AP5_PORT, AP5_PIN);
+    }
+}
+
+int board_io_ap5_get(void)
+{
+    return (GPIO_OCTL(AP5_PORT) & AP5_PIN) ? 1 : 0;
 }
 
 int board_io_lte_power_get(void)

@@ -67,6 +67,8 @@ static uint8_t read_reg(uint8_t reg)
         return (uint8_t)(board_io_lte_power_raw() ? 1u : 0u);
     case VIRT_REG_LTE_RST_RAW:
         return (uint8_t)(board_io_lte_reset_raw() ? 1u : 0u);
+    case VIRT_REG_AP5:
+        return (uint8_t)(board_io_ap5_get() ? 1u : 0u);
     default:
         break;
     }
@@ -137,6 +139,9 @@ static void write_reg(uint8_t reg, uint8_t value)
         break;
     case VIRT_REG_LTE_RST_RAW:
         board_io_lte_reset_raw_set(value ? 1 : 0);
+        break;
+    case VIRT_REG_AP5:
+        board_io_ap5(value ? 1 : 0);
         break;
     default:
         g_regs[reg] = value;

@@ -28,6 +28,7 @@
 #define VIRT_REG_LTE_PWR_LINE 0x0Fu /* RO: фактический уровень PC13 */
 #define VIRT_REG_LTE_PWR_RAW 0x1Cu  /* RW: прямой уровень PC13 (диагностика) */
 #define VIRT_REG_LTE_RST_RAW 0x1Du  /* RW: прямой уровень PB2 (диагностика) */
+#define VIRT_REG_AP5        0x1Eu   /* RW: PB12, питание 5 В адаптера */
 #define VIRT_REG_LED_BASE   0x10u   /* RW: 4 x (G,R,B) = 0x10..0x1B */
 #define VIRT_REG_SPAN       0x20u
 
