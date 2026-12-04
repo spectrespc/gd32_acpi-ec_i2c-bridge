@@ -7,7 +7,7 @@
  * PC13 — LTE POWER (активный высокий, по умолчанию выключен).
  * PB1 — NTC 10k, ADC0 channel 9 (12 бит, 0..4095). */
 
-#define BOARD_LTE_RESET_MS 200u
+#define BOARD_LTE_RESET_MS 500u
 
 void board_io_init(void);
 void board_io_poll(void);

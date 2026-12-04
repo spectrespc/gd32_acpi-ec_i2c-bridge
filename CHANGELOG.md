@@ -3,6 +3,21 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 семантическое версионирование.
 
+## [0.7.4] — 2026-12-02
+
+### Исправлено / Fixed
+
+- Пины RGB/подсветки исправлены по исходнику старой GD32-прошивки
+  `_Soft.zip`: **WS2812 data — PA6** (bit-bang), **подсветка — PA7 /
+  TIMER13_CH0** (~252 Гц, prescaler 100, period 4750). Ранее были
+  перепутаны (PA7 data / PA6 PWM).
+  / Corrected pins from the old GD32 `_Soft.zip`: WS2812 data on PA6,
+  backlight on PA7/TIMER13_CH0.
+- Убран эксперимент с PB3/TIMER1 и отключением JTAG; PB3 не используется.
+  / Removed the PB3/TIMER1 experiment.
+- Сброс LTE приведён к старой прошивке: PB2=1 на 500 мс.
+  / LTE reset pulse 500 ms, matching the old firmware.
+
 ## [0.7.3] — 2026-12-02
 
 ### Добавлено / Added

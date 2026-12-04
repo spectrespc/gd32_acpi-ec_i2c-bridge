@@ -13,9 +13,8 @@
 | USB DP | PA12 | AF push-pull |
 | I2C1 SCL | PB10 | AF open-drain, **нужны внешние подтяжки** |
 | I2C1 SDA | PB11 | AF open-drain, **нужны внешние подтяжки** |
-| WS2812B | PA7 | 3–4 светодиода, данные 3.3 В |
-| PWM подсветки | PA6 | TIMER2_CH0, 1 кГц, активный высокий |
-| LED/подсветка (ST_Cam_soft) | PB3 | TIMER1_CH1 partial remap; исторически — яркость LED |
+| WS2812B | PA6 | data, 3–4 светодиода, 3.3 В |
+| PWM подсветки | PA7 | TIMER13_CH0, ~252 Гц, активный высокий |
 | Индикатор | PA9 | активный высокий; BL 100 мс, app 500 мс |
 | LTE RESET | PB2 | активный высокий, импульс 200 мс |
 | LTE POWER | PC13 | активный высокий, по умолчанию выключен |
@@ -251,7 +250,7 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 
 ### Виртуальные I2C-устройства: WS2812B и подсветка
 
-Пины PA7 (лента WS2812B, 3–4 шт.) и PA6 (PWM-подсветка, TIMER2_CH0)
+Пины PA6 (лента WS2812B, 3–4 шт.) и PA7 (PWM-подсветка, TIMER13_CH0)
 доступны как **одно виртуальное I2C-устройство на адресе `0x30`**
 (меняется константой `VIRT_I2C_ADDR` в `bridge/virtual_i2c.h`). Остальные
 адреса проходят на реальную шину I2C1.
@@ -265,7 +264,7 @@ SMBus в этом режиме эмулирует само ядро (`I2C_FUNC_S
 | `0x02` | RO | число LED = 4 |
 | `0x03` | RW | общая яркость 0..255 |
 | `0x04` | WO | `1` — принудительно обновить ленту |
-| `0x05` | RW | подсветка 0..255 (PWM PA6) |
+| `0x05` | RW | подсветка 0..255 (PWM PA7) |
 | `0x06` | RO | частота PWM, кГц (=1) |
 | `0x07` | RO | статус (=0) |
 | `0x08` | WO | `1` — импульс сброса LTE (PB2, 100 мс) |
@@ -586,7 +585,8 @@ gd32_dfu info
 - Виртуальное устройство занимает один адрес `0x30`; PEC для него не
   поддержан. Остальные адреса доступны реальной шине.
 - Тайминги WS2812B рассчитаны на 120 МГц; при другой SYSCLK их нужно
-  пересчитать (`bridge/led_strip.c`).
+  пересчитать (`bridge/led_strip.c`). Пины взяты из старой GD32-прошивки
+  `_Soft.zip`: data — PA6, подсветка — PA7/TIMER13_CH0; PB3 не используется.
 - Полярности LED/LTE и схема NTC предполагаются по умолчанию; при другой
   разводке инвертировать в `common/status_led.c` / `bridge/board_io.c`
   и использовать `--ntc-top`.
@@ -620,7 +620,7 @@ Build with `make`, flash the bootloader over SWD/OpenOCD, then use
 `dfu-util -a 0 -D build/bridge/bridge.bin`. Host CLI: `tools/gd_i2c.py`.
 Tests: `make test` (stdlib unittest, mock device). SMBus 2.0 transactions (byte/word/block/process call, PEC) are available via
 custom command `0x09` and the `gd_i2c.py smbus` CLI. Virtual I2C devices at
-`0x30` drive a 3–4 LED WS2812B strip (PA7) and a PWM backlight (PA6);
+`0x30` drive a 3–4 LED WS2812B strip (PA6) and a PWM backlight (PA7);
 use `gd_i2c.py led` / `backlight`. The same virtual device exposes LTE
 reset/power (PB2/PC13) and a 10k NTC reading (PB1, ADC); PA9 blinks fast in
 the bootloader and slowly in the application. A CP2112-compatible HID

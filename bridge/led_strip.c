@@ -1,5 +1,6 @@
 /*
- * WS2812B на PA7 (GPIO, bit-bang).
+ * WS2812B на PA6 (GPIO, bit-bang). Старая GD32-прошивка (_Soft.zip)
+ * подтверждает: data — PA6, подсветка — PA7/TIMER13_CH0.
  *
  * Тайминги при 120 МГц (WS2812B: T0H 0.4±0.15, T1H 0.8±0.15 мкс,
  * период 1.25±0.6 мкс). DWT-задержка с точностью до нескольких тактов;
@@ -10,7 +11,7 @@
 #include "gd32e10x.h"
 #include "time.h"
 
-#define WS_PIN          GPIO_PIN_7
+#define WS_PIN          GPIO_PIN_6
 #define WS_PORT         GPIOA
 
 /* Длительности в тактах ядра 120 МГц. */
